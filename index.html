@@ -3,93 +3,94 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>VoxFolio Studio — Flipping Book Canvas PDF + Audio</title>
+  <title>Lector Interactivo PDF con Audio</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./src/styles/theme.css?v=3.0" />
-  <link rel="stylesheet" href="./src/styles/layout.css?v=3.0" />
+  <link rel="stylesheet" href="./src/styles/theme.css?v=4.0" />
+  <link rel="stylesheet" href="./src/styles/layout.css?v=4.0" />
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
   <div class="ambient-bg"></div>
 
   <div class="app-shell">
-    <!-- Top Glassmorphic Studio Bar -->
+    <!-- White-Label Header with Direct User / Admin Switcher -->
     <header class="topbar">
-      <div class="brand-group">
-        <div class="brand-mark">
-          <i data-lucide="book-open" style="width:18px;height:18px;"></i>
+      <div class="left-nav">
+        <div class="role-switcher" role="tablist" aria-label="Cambiar vista">
+          <button id="roleUserBtn" type="button" class="role-btn is-active">
+            <i data-lucide="book-open" style="width:14px;height:14px;"></i>
+            <span>Usuario</span>
+          </button>
+          <button id="roleAdminBtn" type="button" class="role-btn">
+            <i data-lucide="shield" style="width:14px;height:14px;"></i>
+            <span>Admin</span>
+          </button>
         </div>
-        <div class="brand-meta">
-          <h1 class="brand-title">VoxFolio Studio</h1>
-          <p id="bookTitleBadge" class="brand-sub">Libro de demostración · 4 páginas</p>
+
+        <select id="docSelector" class="doc-selector" aria-label="Seleccionar documento"></select>
+
+        <div id="syncPill" class="sync-pill hide-sm">
+          <span class="sync-dot"></span>
+          <span id="syncLabel">Modo Local</span>
         </div>
       </div>
 
       <div class="toolbar-actions">
-        <label for="pdfUploadInput" class="btn btn-primary">
-          <i data-lucide="upload" style="width:15px;height:15px;"></i>
-          <span>Montar PDF</span>
-        </label>
-        <input id="pdfUploadInput" type="file" accept="application/pdf,.pdf" style="display:none;" />
-
-        <button id="toggleThumbsBtn" type="button" class="btn btn-icon hide-sm" title="Miniaturas de páginas">
-          <i data-lucide="layout-grid" style="width:16px;height:16px;"></i>
-        </button>
-
-        <button id="toggleViewBtn" type="button" class="btn" title="Alternar 1 o 2 páginas">
-          <i data-lucide="columns-2" style="width:15px;height:15px;"></i>
-          <span id="viewModeLabel" class="hide-sm">2 Páginas</span>
-        </button>
-
-        <div class="hide-sm" style="display:inline-flex;align-items:center;gap:4px;">
-          <button id="zoomOutBtn" type="button" class="btn btn-icon" title="Alejar">
-            <i data-lucide="zoom-out" style="width:15px;height:15px;"></i>
+        <div id="readerToolbar" style="display:flex;align-items:center;gap:7px;">
+          <button id="toggleThumbsBtn" type="button" class="btn btn-icon hide-sm" title="Miniaturas">
+            <i data-lucide="layout-grid" style="width:15px;height:15px;"></i>
           </button>
-          <span id="zoomLabel" style="font-size:11.5px;font-weight:600;color:var(--text-muted);min-width:38px;text-align:center;">100%</span>
-          <button id="zoomInBtn" type="button" class="btn btn-icon" title="Acercar">
-            <i data-lucide="zoom-in" style="width:15px;height:15px;"></i>
+          <button id="toggleViewBtn" type="button" class="btn" title="1 o 2 páginas">
+            <i data-lucide="columns-2" style="width:15px;height:15px;"></i>
+            <span id="viewModeLabel" class="hide-sm">2 Páginas</span>
+          </button>
+          <div class="hide-sm" style="display:inline-flex;align-items:center;gap:4px;">
+            <button id="zoomOutBtn" type="button" class="btn btn-icon" title="Alejar">
+              <i data-lucide="zoom-out" style="width:15px;height:15px;"></i>
+            </button>
+            <span id="zoomLabel" style="font-size:11.5px;font-weight:600;color:var(--text-muted);min-width:36px;text-align:center;">100%</span>
+            <button id="zoomInBtn" type="button" class="btn btn-icon" title="Acercar">
+              <i data-lucide="zoom-in" style="width:15px;height:15px;"></i>
+            </button>
+          </div>
+          <button id="toggleTextBtn" type="button" class="btn" title="Ver texto">
+            <i data-lucide="file-text" style="width:15px;height:15px;"></i>
+            <span class="hide-sm">Texto</span>
+          </button>
+          <button id="toggleSfxBtn" type="button" class="btn btn-icon" title="Sonido al pasar página">
+            <i id="sfxIcon" data-lucide="volume-2" style="width:15px;height:15px;"></i>
           </button>
         </div>
 
-        <button id="themeBtn" type="button" class="btn btn-icon" title="Cambiar tema visual">
-          <i data-lucide="palette" style="width:16px;height:16px;"></i>
-        </button>
-
-        <button id="toggleTextBtn" type="button" class="btn" title="Inspector de texto">
-          <i data-lucide="file-text" style="width:15px;height:15px;"></i>
-          <span class="hide-sm">Texto</span>
-        </button>
-
-        <button id="toggleSfxBtn" type="button" class="btn btn-icon" title="Sonido al pasar página">
-          <i id="sfxIcon" data-lucide="volume-2" style="width:16px;height:16px;"></i>
+        <button id="themeBtn" type="button" class="btn btn-icon" title="Cambiar tema">
+          <i data-lucide="palette" style="width:15px;height:15px;"></i>
         </button>
       </div>
     </header>
 
-    <!-- PDF Processing Banner -->
+    <!-- Progress Banner -->
     <div id="progressBanner" class="progress-banner">
       <div class="spinner"></div>
       <div style="flex:1;min-width:0;">
         <div style="display:flex;justify-content:space-between;font-size:12px;">
-          <span id="progressLabel" style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Procesando PDF...</span>
-          <span id="progressPercent" style="color:var(--text-muted);margin-left:8px;">0%</span>
+          <span id="progressLabel" style="font-weight:600;">Procesando PDF...</span>
+          <span id="progressPercent" style="color:var(--text-muted);">0%</span>
         </div>
         <div class="progress-track"><div id="progressFill" class="progress-fill"></div></div>
       </div>
     </div>
 
-    <!-- Workspace -->
-    <main class="workspace">
-      <!-- Left Thumbnail Rail -->
+    <!-- VIEW 1: USER READER (READ & LISTEN ONLY) -->
+    <main id="userView" class="view-pane is-active">
       <aside id="thumbRail" class="thumb-rail"></aside>
 
-      <!-- Interactive Canvas Stage + Floating Audio Studio Dock -->
       <section class="stage-column">
         <div class="canvas-stage-wrap">
-          <div class="stage-hint">Arrastra cualquier esquina del libro para doblar la página · ← → o Espacio</div>
+          <div class="stage-hint">Arrastra cualquier esquina para doblar la página · ← → o Espacio</div>
 
           <button id="prevBtn" type="button" class="stage-nav-btn stage-nav-prev" aria-label="Página anterior">
             <i data-lucide="chevron-left" style="width:20px;height:20px;"></i>
@@ -102,7 +103,6 @@
           </button>
         </div>
 
-        <!-- Floating Audio Studio Dock -->
         <div class="audio-dock">
           <div class="dock-row">
             <div class="dock-group">
@@ -110,16 +110,13 @@
                 <i id="playPauseIcon" data-lucide="play" style="width:15px;height:15px;"></i>
                 <span id="playPauseLabel">Escuchar</span>
               </button>
-
               <button id="stopAudioBtn" type="button" class="btn btn-icon" title="Detener">
                 <i data-lucide="square" style="width:14px;height:14px;"></i>
               </button>
-
-              <button id="testAudioBtn" type="button" class="btn" title="Probar audio">
+              <button id="testAudioBtn" type="button" class="btn" title="Probar voz">
                 <i data-lucide="audio-lines" style="width:14px;height:14px;"></i>
                 <span class="hide-sm">Probar voz</span>
               </button>
-
               <canvas id="waveCanvas" width="84" height="28"></canvas>
             </div>
 
@@ -130,10 +127,9 @@
             </div>
 
             <div class="dock-group">
-              <select id="voiceSelect" class="voice-select" aria-label="Seleccionar voz">
+              <select id="voiceSelect" class="voice-select" aria-label="Voz">
                 <option value="">Voz automática</option>
               </select>
-
               <div id="speedPills" class="speed-pills">
                 <button type="button" class="speed-pill" data-rate="0.8">0.8x</button>
                 <button type="button" class="speed-pill is-active" data-rate="1.0">1x</button>
@@ -159,11 +155,10 @@
         </div>
       </section>
 
-      <!-- Glassmorphic Text Inspector Drawer -->
       <aside id="textDrawer" class="text-drawer">
         <div class="drawer-header">
           <div>
-            <div style="font-size:13.5px;font-weight:700;">Texto detectado</div>
+            <div style="font-size:13.5px;font-weight:700;">Texto de la página</div>
             <div id="detectedStats" style="font-size:11px;color:var(--text-muted);">Vista actual</div>
           </div>
           <div style="display:flex;gap:4px;">
@@ -181,21 +176,184 @@
         <div id="textCards" class="drawer-body"></div>
       </aside>
     </main>
+
+    <!-- VIEW 2: ADMIN DASHBOARD -->
+    <section id="adminView" class="view-pane">
+      <div class="admin-scroll">
+        <div class="admin-container">
+          <div class="admin-header-row">
+            <div>
+              <h2 style="margin:0;font-size:20px;font-weight:700;letter-spacing:-0.02em;">Panel de Administración</h2>
+              <p style="margin:3px 0 0;font-size:12.5px;color:var(--text-muted);">Gestiona documentos PDF, textos detectados, sincronización en la nube y registro de actividad.</p>
+            </div>
+            <button id="openSupabaseModalBtn" type="button" class="btn btn-primary">
+              <i data-lucide="database" style="width:15px;height:15px;"></i>
+              <span>Configurar Supabase</span>
+            </button>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">Documentos cargados</div>
+              <div id="kpiBooks" class="kpi-value">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Páginas procesadas</div>
+              <div id="kpiPages" class="kpi-value">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Lecturas registradas</div>
+              <div id="kpiReads" class="kpi-value">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Reproducciones de audio</div>
+              <div id="kpiAudio" class="kpi-value">0</div>
+            </div>
+          </div>
+
+          <div class="admin-grid">
+            <div class="panel-card">
+              <div class="panel-head">
+                <h3 class="panel-title">Biblioteca de PDFs</h3>
+                <span style="font-size:11.5px;color:var(--text-muted);">Solo los publicados aparecen en Vista Usuario</span>
+              </div>
+
+              <div id="adminUploadZone" class="upload-zone">
+                <i data-lucide="upload-cloud" style="width:30px;height:30px;color:var(--accent-1);margin-bottom:6px;"></i>
+                <div style="font-size:13.5px;font-weight:700;">Subir nuevo PDF</div>
+                <div style="font-size:12px;color:var(--text-muted);margin-top:3px;">Haz clic o arrastra un archivo aquí para detectar texto y publicar</div>
+                <input id="adminPdfInput" type="file" accept="application/pdf,.pdf" style="display:none;" />
+              </div>
+
+              <div id="adminBookList" class="book-list"></div>
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-head">
+                <h3 class="panel-title">Registro de actividad</h3>
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <select id="logFilterSelect" class="voice-select" style="max-width:130px;">
+                    <option value="ALL">Todos</option>
+                    <option value="BOOK_OPEN">Aperturas</option>
+                    <option value="PAGE_VIEW">Páginas vistas</option>
+                    <option value="AUDIO_PLAY">Audio</option>
+                    <option value="ADMIN_UPLOAD">Subidas</option>
+                    <option value="ADMIN_EDIT">Ediciones</option>
+                  </select>
+                  <button id="exportLogsCsvBtn" type="button" class="btn btn-icon" title="Exportar CSV">
+                    <i data-lucide="download" style="width:14px;height:14px;"></i>
+                  </button>
+                  <button id="clearLogsBtn" type="button" class="btn btn-icon btn-danger" title="Limpiar registro">
+                    <i data-lucide="trash-2" style="width:14px;height:14px;"></i>
+                  </button>
+                </div>
+              </div>
+
+              <div class="table-wrap">
+                <table class="log-table">
+                  <thead>
+                    <tr>
+                      <th>Fecha</th>
+                      <th>Evento</th>
+                      <th>Documento</th>
+                      <th>Pág.</th>
+                      <th>Detalle</th>
+                    </tr>
+                  </thead>
+                  <tbody id="adminLogBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
   </div>
 
-  <!-- Dropzone Overlay -->
-  <div id="dropOverlay" class="drop-overlay">
-    <div class="drop-box">
-      <i data-lucide="file-up" style="width:44px;height:44px;color:var(--accent-1);margin-bottom:10px;"></i>
-      <div style="font-size:18px;font-weight:700;">Suelta tu PDF aquí</div>
-      <div style="font-size:13px;color:var(--text-muted);margin-top:6px;">
-        Renderizaremos cada página en el lienzo Canvas y activaremos la narración automática.
+  <!-- Supabase Setup Modal -->
+  <div id="supabaseModal" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="panel-head">
+        <h3 class="panel-title">Conectar Base de Datos (Supabase)</h3>
+        <button id="closeSupabaseModalBtn" type="button" class="btn btn-icon">
+          <i data-lucide="x" style="width:16px;height:16px;"></i>
+        </button>
+      </div>
+      <p style="margin:0;font-size:12.5px;color:var(--text-muted);line-height:1.5;">
+        Conecta tu proyecto de Supabase para sincronizar PDFs y registros entre todos los dispositivos. Primero ejecuta el script SQL de abajo en tu panel de Supabase y luego pega tu URL y Anon Key.
+      </p>
+
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <label style="font-size:12px;font-weight:600;">Project URL</label>
+        <input id="sbUrlInput" type="url" class="field-input" placeholder="https://tu-proyecto.supabase.co" />
+        <label style="font-size:12px;font-weight:600;">Anon Public Key</label>
+        <input id="sbKeyInput" type="text" class="field-input" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..." />
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <div style="display:flex;gap:8px;">
+          <button id="saveSupabaseBtn" type="button" class="btn btn-primary">Guardar y conectar</button>
+          <button id="disconnectSupabaseBtn" type="button" class="btn">Usar Modo Local</button>
+        </div>
+        <button id="copySqlBtn" type="button" class="btn">Copiar SQL</button>
+      </div>
+
+      <pre id="sqlSchemaPre" class="code-block">-- Ejecuta este script en el SQL Editor de tu proyecto Supabase
+create table if not exists public.flipbooks (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  status text not null default 'published' check (status in ('published', 'draft')),
+  page_count integer not null default 0,
+  total_words integer not null default 0,
+  cover_thumb text,
+  pages_json jsonb not null default '[]'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.activity_logs (
+  id uuid primary key default gen_random_uuid(),
+  event_type text not null,
+  role text not null default 'user',
+  book_id text,
+  book_title text,
+  page_number integer,
+  details text,
+  created_at timestamptz not null default now()
+);
+
+alter table public.flipbooks enable row level security;
+alter table public.activity_logs enable row level security;
+create policy "Allow public read flipbooks" on public.flipbooks for select using (true);
+create policy "Allow public write flipbooks" on public.flipbooks for all using (true) with check (true);
+create policy "Allow public read logs" on public.activity_logs for select using (true);
+create policy "Allow public insert logs" on public.activity_logs for insert with check (true);
+create policy "Allow public delete logs" on public.activity_logs for delete using (true);</pre>
+    </div>
+  </div>
+
+  <!-- Admin Edit Book Modal -->
+  <div id="editBookModal" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="panel-head">
+        <h3 class="panel-title">Editar documento y texto por página</h3>
+        <button id="closeEditBookModalBtn" type="button" class="btn btn-icon">
+          <i data-lucide="x" style="width:16px;height:16px;"></i>
+        </button>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px;">
+        <label style="font-size:12px;font-weight:600;">Título del documento</label>
+        <input id="editBookTitleInput" type="text" class="field-input" />
+      </div>
+      <div id="editBookPagesContainer" style="display:flex;flex-direction:column;gap:10px;max-height:46vh;overflow-y:auto;"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button id="saveEditBookBtn" type="button" class="btn btn-primary">Guardar cambios</button>
       </div>
     </div>
   </div>
 
   <div id="toast" class="toast"></div>
 
-  <script type="module" src="./src/app.js?v=3.0"></script>
+  <script type="module" src="./src/app.js?v=4.0"></script>
 </body>
 </html>

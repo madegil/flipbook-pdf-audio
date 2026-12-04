@@ -1,4 +1,4 @@
-// VoxFolio v3 — PDF Engine (High-DPI Render + Reading-Order Text Extraction)
+// PDF Engine: High-DPI Render, Text Extraction & White-Label Demo Generator
 export function countWords(text) {
   const clean = (text || '').trim();
   return clean ? clean.split(/\s+/).length : 0;
@@ -21,39 +21,57 @@ function wrapText(ctx, text, x, y, maxW, lineH) {
   if (line.trim()) ctx.fillText(line.trim(), x, cy);
 }
 
-export function buildDemoPages() {
+export function hydratePageImages(pages) {
+  return Promise.all(
+    pages.map((p) => new Promise((resolve) => {
+      if (p.canvas) return resolve(p);
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement('canvas');
+        c.width = p.width || img.naturalWidth || 820;
+        c.height = p.height || img.naturalHeight || 1120;
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        resolve({ ...p, canvas: c });
+      };
+      img.onerror = () => resolve(p);
+      img.src = p.imageDataUrl || p.thumbUrl || '';
+    }))
+  );
+}
+
+export function buildSampleBook() {
   const demoContent = [
     {
       pageNumber: 1,
-      kicker: 'EDICIÓN STUDIO · MOTOR CANVAS',
-      title: 'El Futuro de tus Documentos en PDF',
-      body: 'Arrastra o monta cualquier archivo PDF desde el botón superior. VoxFolio renderiza cada página en un lienzo interactivo de 60 FPS con física de doblez real y lectura automática por voz.',
+      kicker: 'DOCUMENTO DE EJEMPLO',
+      title: 'Lectura Interactiva con Audio Automático',
+      body: 'Este visor permite recorrer documentos PDF con animación fluida de giro de página y narración por voz automática. En la vista de Administrador puedes subir tus propios PDFs, editar el texto detectado y consultar el historial completo de actividad.',
       accent: '#f59e0b'
     },
     {
       pageNumber: 2,
-      kicker: 'FÍSICA DE PÁGINA INTERACTIVA',
-      title: 'Arrastra las Esquinas para Girar',
-      body: 'Puedes sujetar con el ratón o el dedo cualquier esquina derecha o izquierda de la hoja y arrastrarla suavemente para doblar el papel con iluminación dinámica, o usar las flechas del teclado.',
+      kicker: 'NAVEGACIÓN NATURAL',
+      title: 'Arrastra las Esquinas para Doblar la Hoja',
+      body: 'Puedes sujetar cualquier esquina del libro con el ratón o con el dedo para pasar de página de forma táctil, hacer zoom sobre cualquier detalle o usar las flechas del teclado y la barra espaciadora.',
       accent: '#ec4899'
     },
     {
       pageNumber: 3,
-      kicker: 'AUDIO INTELIGENTE SIN CORTES',
-      title: 'Narración Automática Página a Página',
-      body: 'Al cargar un PDF detectamos el texto en orden de lectura y lo dividimos en frases naturales para que el narrador lea de corrido sin silencios ni bloqueos, pasando de página al terminar.',
+      kicker: 'AUDIO SIN INTERRUPCIONES',
+      title: 'Narración Inteligente Página por Página',
+      body: 'El texto detectado en cada hoja se divide en frases naturales para reproducirse de corrido sin silencios ni cortes, avanzando automáticamente a la siguiente página al finalizar.',
       accent: '#06b6d4'
     },
     {
       pageNumber: 4,
-      kicker: 'ADAPTACIÓN TOTAL A CUALQUIER PANTALLA',
-      title: 'Listo para Manuales, Cuentos y Presentaciones',
-      body: 'No importa si tu PDF es vertical, horizontal o panorámico: el motor Canvas calcula la proporción exacta de cada hoja, ofrece zoom fluido, miniaturas laterales y exportación completa a texto.',
+      kicker: 'GESTIÓN Y REGISTRO',
+      title: 'Control Total desde la Vista Admin',
+      body: 'Cambia a la pestaña Admin en la barra superior para subir nuevos PDFs, publicar o pausar documentos, revisar cada evento de lectura y conectar tu base de datos Supabase para sincronizar entre dispositivos.',
       accent: '#8b5cf6'
     }
   ];
 
-  return demoContent.map((d) => {
+  const pages = demoContent.map((d) => {
     const w = 820;
     const h = 1120;
     const canvas = document.createElement('canvas');
@@ -84,38 +102,48 @@ export function buildDemoPages() {
     ctx.fillText(d.kicker, 88, 138);
 
     ctx.fillStyle = '#18181b';
-    ctx.font = '700 48px Georgia, serif';
-    wrapText(ctx, d.title, 88, 220, w - 176, 58);
+    ctx.font = '700 46px Georgia, serif';
+    wrapText(ctx, d.title, 88, 220, w - 176, 56);
 
     ctx.fillStyle = d.accent;
     ctx.fillRect(88, 368, 92, 6);
 
     ctx.fillStyle = '#3f3f46';
-    ctx.font = '400 27px Georgia, serif';
-    wrapText(ctx, d.body, 88, 444, w - 176, 46);
+    ctx.font = '400 26px Georgia, serif';
+    wrapText(ctx, d.body, 88, 444, w - 176, 45);
 
     ctx.fillStyle = '#71717a';
     ctx.font = '600 17px "Plus Jakarta Sans", Inter, sans-serif';
-    ctx.fillText(`VoxFolio Interactive Edition`, 88, h - 80);
-    ctx.fillText(`0${d.pageNumber}`, w - 120, h - 80);
+    ctx.fillText(`Página ${d.pageNumber}`, w - 160, h - 78);
 
     const text = `${d.title}. ${d.body}`;
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
     return {
       pageNumber: d.pageNumber,
       width: w,
       height: h,
       canvas,
-      thumbUrl: canvas.toDataURL('image/jpeg', 0.65),
+      imageDataUrl: dataUrl,
+      thumbUrl: dataUrl,
       text,
       wordCount: countWords(text)
     };
   });
+
+  return {
+    id: 'demo-guide-001',
+    title: 'Guía Interactiva de Ejemplo',
+    status: 'published',
+    pageCount: pages.length,
+    totalWords: pages.reduce((s, p) => s + p.wordCount, 0),
+    coverThumb: pages[0].thumbUrl,
+    pages,
+    createdAt: new Date().toISOString()
+  };
 }
 
 export async function parsePDFFile(file, onProgress) {
-  if (!window.pdfjsLib) {
-    throw new Error('PDF.js no está disponible.');
-  }
+  if (!window.pdfjsLib) throw new Error('PDF.js no está disponible.');
   const buffer = await file.arrayBuffer();
   const pdf = await window.pdfjsLib.getDocument({ data: buffer }).promise;
   const total = pdf.numPages;
@@ -125,7 +153,7 @@ export async function parsePDFFile(file, onProgress) {
     if (onProgress) onProgress(i, total);
     const page = await pdf.getPage(i);
     const baseVp = page.getViewport({ scale: 1 });
-    const targetScale = Math.min(2.4, Math.max(1.25, 1150 / baseVp.width));
+    const targetScale = Math.min(2.1, Math.max(1.15, 1050 / baseVp.width));
     const vp = page.getViewport({ scale: targetScale });
 
     const canvas = document.createElement('canvas');
@@ -151,15 +179,13 @@ export async function parsePDFFile(file, onProgress) {
       if (str.trim()) currentLine.push(str);
       if (y !== null) lastY = y;
     });
-    if (currentLine.length) {
-      lines.push(currentLine.join(' ').replace(/\s+/g, ' ').trim());
-    }
+    if (currentLine.length) lines.push(currentLine.join(' ').replace(/\s+/g, ' ').trim());
 
     const extracted = lines.filter(Boolean).join('\n');
 
     const thumbCanvas = document.createElement('canvas');
-    const thumbW = 160;
-    const thumbH = Math.max(120, Math.round((canvas.height / canvas.width) * thumbW));
+    const thumbW = 150;
+    const thumbH = Math.max(110, Math.round((canvas.height / canvas.width) * thumbW));
     thumbCanvas.width = thumbW;
     thumbCanvas.height = thumbH;
     thumbCanvas.getContext('2d').drawImage(canvas, 0, 0, thumbW, thumbH);
@@ -169,7 +195,8 @@ export async function parsePDFFile(file, onProgress) {
       width: canvas.width,
       height: canvas.height,
       canvas,
-      thumbUrl: thumbCanvas.toDataURL('image/jpeg', 0.72),
+      imageDataUrl: canvas.toDataURL('image/jpeg', 0.82),
+      thumbUrl: thumbCanvas.toDataURL('image/jpeg', 0.68),
       text: extracted,
       wordCount: countWords(extracted)
     });

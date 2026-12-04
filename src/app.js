@@ -1,7 +1,8 @@
-// VoxFolio v3 — Main Controller
-import { buildDemoPages, parsePDFFile, countWords } from './core/pdfEngine.js';
+// Main Controller: White-Label User Reader + Admin Dashboard + Supabase Registry
+import { buildSampleBook, parsePDFFile, hydratePageImages, countWords } from './core/pdfEngine.js';
 import { FlipCanvasEngine } from './core/flipCanvas.js';
 import { AudioStudioEngine } from './core/audioEngine.js';
+import { StorageService } from './core/storageService.js';
 
 if (window.pdfjsLib) {
   window.pdfjsLib.GlobalWorkerOptions.workerSrc =
@@ -9,19 +10,27 @@ if (window.pdfjsLib) {
 }
 
 const THEMES = ['dark', 'paper', 'aurora'];
+const storage = new StorageService();
 
 const state = {
-  title: 'Libro de demostración',
-  pages: [],
+  role: 'user',
+  books: [],
+  activeBookId: null,
   themeIndex: 0,
   manualViewOverride: false,
   thumbsOpen: window.innerWidth >= 1024,
-  textOpen: window.innerWidth >= 1120
+  textOpen: window.innerWidth >= 1120,
+  logs: [],
+  logFilter: 'ALL'
 };
 
 const el = {
-  bookTitleBadge: document.getElementById('bookTitleBadge'),
-  pdfUploadInput: document.getElementById('pdfUploadInput'),
+  roleUserBtn: document.getElementById('roleUserBtn'),
+  roleAdminBtn: document.getElementById('roleAdminBtn'),
+  docSelector: document.getElementById('docSelector'),
+  syncPill: document.getElementById('syncPill'),
+  syncLabel: document.getElementById('syncLabel'),
+  readerToolbar: document.getElementById('readerToolbar'),
   toggleThumbsBtn: document.getElementById('toggleThumbsBtn'),
   toggleViewBtn: document.getElementById('toggleViewBtn'),
   viewModeLabel: document.getElementById('viewModeLabel'),
@@ -32,10 +41,15 @@ const el = {
   toggleTextBtn: document.getElementById('toggleTextBtn'),
   toggleSfxBtn: document.getElementById('toggleSfxBtn'),
   sfxIcon: document.getElementById('sfxIcon'),
+
   progressBanner: document.getElementById('progressBanner'),
   progressLabel: document.getElementById('progressLabel'),
   progressPercent: document.getElementById('progressPercent'),
   progressFill: document.getElementById('progressFill'),
+
+  userView: document.getElementById('userView'),
+  adminView: document.getElementById('adminView'),
+
   thumbRail: document.getElementById('thumbRail'),
   flipbookCanvas: document.getElementById('flipbookCanvas'),
   prevBtn: document.getElementById('prevBtn'),
@@ -59,7 +73,35 @@ const el = {
   copyTextBtn: document.getElementById('copyTextBtn'),
   downloadTextBtn: document.getElementById('downloadTextBtn'),
   closeDrawerBtn: document.getElementById('closeDrawerBtn'),
-  dropOverlay: document.getElementById('dropOverlay'),
+
+  adminPdfInput: document.getElementById('adminPdfInput'),
+  adminUploadZone: document.getElementById('adminUploadZone'),
+  openSupabaseModalBtn: document.getElementById('openSupabaseModalBtn'),
+  kpiBooks: document.getElementById('kpiBooks'),
+  kpiPages: document.getElementById('kpiPages'),
+  kpiReads: document.getElementById('kpiReads'),
+  kpiAudio: document.getElementById('kpiAudio'),
+  adminBookList: document.getElementById('adminBookList'),
+  logFilterSelect: document.getElementById('logFilterSelect'),
+  exportLogsCsvBtn: document.getElementById('exportLogsCsvBtn'),
+  clearLogsBtn: document.getElementById('clearLogsBtn'),
+  adminLogBody: document.getElementById('adminLogBody'),
+
+  supabaseModal: document.getElementById('supabaseModal'),
+  closeSupabaseModalBtn: document.getElementById('closeSupabaseModalBtn'),
+  sbUrlInput: document.getElementById('sbUrlInput'),
+  sbKeyInput: document.getElementById('sbKeyInput'),
+  saveSupabaseBtn: document.getElementById('saveSupabaseBtn'),
+  disconnectSupabaseBtn: document.getElementById('disconnectSupabaseBtn'),
+  copySqlBtn: document.getElementById('copySqlBtn'),
+  sqlSchemaPre: document.getElementById('sqlSchemaPre'),
+
+  editBookModal: document.getElementById('editBookModal'),
+  editBookTitleInput: document.getElementById('editBookTitleInput'),
+  editBookPagesContainer: document.getElementById('editBookPagesContainer'),
+  saveEditBookBtn: document.getElementById('saveEditBookBtn'),
+  closeEditBookModalBtn: document.getElementById('closeEditBookModalBtn'),
+
   toast: document.getElementById('toast')
 };
 
@@ -70,6 +112,29 @@ function showToast(msg) {
   showToast._t = setTimeout(() => el.toast.classList.remove('is-visible'), 3000);
 }
 
+function getActiveBook() {
+  return state.books.find((b) => b.id === state.activeBookId) || null;
+}
+
+function getPublishedBooks() {
+  return state.books.filter((b) => b.status === 'published');
+}
+
+async function recordEvent(eventType, details = '', pageNumber = null, bookOverride = null) {
+  const bk = bookOverride || getActiveBook();
+  await storage.logEvent({
+    eventType,
+    role: state.role,
+    bookId: bk?.id || '',
+    bookTitle: bk?.title || 'Sin documento',
+    pageNumber,
+    details
+  });
+  if (state.role === 'admin') {
+    await refreshAdminLogs();
+  }
+}
+
 const audio = new AudioStudioEngine(el.waveCanvas, {
   onStateChange(speaking, pageNum) {
     flipEngine.setSpeakingPage(speaking ? pageNum : null);
@@ -78,40 +143,107 @@ const audio = new AudioStudioEngine(el.waveCanvas, {
     el.audioStatus.textContent = speaking ? `Leyendo página ${pageNum}...` : 'Listo para narrar';
     if (window.lucide) window.lucide.createIcons();
     renderTextCards();
+    if (speaking && pageNum) {
+      recordEvent('AUDIO_PLAY', `Narración iniciada (vel. ${audio.rate}x)`, pageNum);
+    }
   },
   onComplete() {
     if (el.autoFlipOnEnd.checked && flipEngine.canNext()) {
       flipEngine.flipNext(true);
     }
   },
-  onError(msg) {
-    showToast(msg);
-  }
+  onError(msg) { showToast(msg); }
 });
 
 const flipEngine = new FlipCanvasEngine(el.flipbookCanvas, {
-  onFlipStart() {
-    audio.playFlipSFX();
-  },
+  onFlipStart() { audio.playFlipSFX(); },
   onPageChange(idx, fromAuto) {
-    syncUI();
-    if (fromAuto || el.autoPlayOnFlip.checked) {
-      speakVisible();
+    syncReaderUI();
+    const bk = getActiveBook();
+    if (bk) {
+      recordEvent('PAGE_VIEW', fromAuto ? 'Avance automático' : 'Cambio de página', idx + 1);
     }
+    if (fromAuto || el.autoPlayOnFlip.checked) speakVisible();
   }
 });
 
 function speakVisible() {
-  const pages = flipEngine.getVisibleIndices().map((i) => state.pages[i]).filter(Boolean);
+  const bk = getActiveBook();
+  if (!bk) return;
+  const pages = flipEngine.getVisibleIndices().map((i) => bk.pages[i]).filter(Boolean);
   audio.speakPages(pages);
 }
 
-function syncUI() {
-  const total = state.pages.length;
-  el.bookTitleBadge.textContent = `${state.title} · ${total} ${total === 1 ? 'página' : 'páginas'}`;
+function updateSyncBadge() {
+  const isCloud = storage.mode === 'supabase';
+  el.syncPill.classList.toggle('is-cloud', isCloud);
+  el.syncLabel.textContent = isCloud ? 'Supabase conectado' : 'Modo Local';
+}
+
+function switchRole(role) {
+  state.role = role;
+  audio.stop();
+  el.roleUserBtn.classList.toggle('is-active', role === 'user');
+  el.roleAdminBtn.classList.toggle('is-active', role === 'admin');
+  el.userView.classList.toggle('is-active', role === 'user');
+  el.adminView.classList.toggle('is-active', role === 'admin');
+  el.readerToolbar.style.display = role === 'user' ? 'flex' : 'none';
+  el.docSelector.style.display = role === 'user' ? 'inline-block' : 'none';
+
+  if (role === 'admin') {
+    renderAdminDashboard();
+  } else {
+    populateDocSelector();
+    const pub = getPublishedBooks();
+    if (pub.length && (!getActiveBook() || getActiveBook().status !== 'published')) {
+      selectBook(pub[0].id, false);
+    }
+    requestAnimationFrame(() => flipEngine.resize());
+  }
+}
+
+function populateDocSelector() {
+  const pub = getPublishedBooks();
+  el.docSelector.innerHTML = '';
+  if (!pub.length) {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = 'Sin documentos publicados';
+    el.docSelector.appendChild(opt);
+    return;
+  }
+  pub.forEach((b) => {
+    const opt = document.createElement('option');
+    opt.value = b.id;
+    opt.textContent = b.title;
+    el.docSelector.appendChild(opt);
+  });
+  if (state.activeBookId && pub.some((b) => b.id === state.activeBookId)) {
+    el.docSelector.value = state.activeBookId;
+  }
+}
+
+async function selectBook(bookId, logOpen = true) {
+  const book = state.books.find((b) => b.id === bookId);
+  if (!book) return;
+  audio.stop();
+  book.pages = await hydratePageImages(book.pages);
+  state.activeBookId = book.id;
+  el.docSelector.value = book.id;
+  flipEngine.setPages(book.pages);
+  renderThumbnails();
+  syncReaderUI();
+  if (logOpen) {
+    await recordEvent('BOOK_OPEN', `Abierto (${book.pageCount} págs.)`, 1, book);
+  }
+}
+
+function syncReaderUI() {
+  const bk = getActiveBook();
+  const total = bk ? bk.pages.length : 0;
   el.totalPagesLabel.textContent = `/ ${total}`;
-  el.pageJumpInput.max = String(total);
-  el.pageJumpInput.value = String(flipEngine.currentIndex + 1);
+  el.pageJumpInput.max = String(Math.max(1, total));
+  el.pageJumpInput.value = String(total ? flipEngine.currentIndex + 1 : 0);
   el.prevBtn.disabled = !flipEngine.canPrev();
   el.nextBtn.disabled = !flipEngine.canNext();
   el.zoomLabel.textContent = `${Math.round(flipEngine.zoom * 100)}%`;
@@ -121,18 +253,19 @@ function syncUI() {
   el.thumbRail.querySelectorAll('.thumb-item').forEach((btn, i) => {
     btn.classList.toggle('is-active', visible.has(i));
   });
-
   renderTextCards();
 }
 
 function renderThumbnails() {
   el.thumbRail.innerHTML = '';
-  state.pages.forEach((p, idx) => {
+  const bk = getActiveBook();
+  if (!bk) return;
+  bk.pages.forEach((p, idx) => {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'thumb-item';
     btn.title = `Ir a página ${p.pageNumber}`;
-    btn.innerHTML = `<img src="${p.thumbUrl}" alt="Pág. ${p.pageNumber}" /><span class="thumb-num">${p.pageNumber}</span>`;
+    btn.innerHTML = `<img src="${p.thumbUrl || p.imageDataUrl}" alt="Pág. ${p.pageNumber}" /><span class="thumb-num">${p.pageNumber}</span>`;
     btn.addEventListener('click', () => {
       audio.unlock();
       flipEngine.jumpToIndex(idx);
@@ -142,13 +275,18 @@ function renderThumbnails() {
 }
 
 function renderTextCards() {
-  const visible = flipEngine.getVisibleIndices();
+  const bk = getActiveBook();
   el.textCards.innerHTML = '';
-  const words = visible.reduce((s, i) => s + (state.pages[i]?.wordCount || 0), 0);
-  el.detectedStats.textContent = `${visible.map((i) => `Pág. ${state.pages[i].pageNumber}`).join(' y ')} · ${words} palabras`;
+  if (!bk) {
+    el.detectedStats.textContent = 'Sin documento';
+    return;
+  }
+  const visible = flipEngine.getVisibleIndices();
+  const words = visible.reduce((s, i) => s + (bk.pages[i]?.wordCount || 0), 0);
+  el.detectedStats.textContent = `${visible.map((i) => `Pág. ${bk.pages[i].pageNumber}`).join(' y ')} · ${words} palabras`;
 
   visible.forEach((idx) => {
-    const p = state.pages[idx];
+    const p = bk.pages[idx];
     const card = document.createElement('div');
     const speaking = audio.isSpeaking && audio.speakingPageNumber === p.pageNumber;
     card.className = `text-card ${speaking ? 'is-speaking' : ''}`;
@@ -169,80 +307,314 @@ function renderTextCards() {
     });
     head.appendChild(readBtn);
 
-    const ta = document.createElement('textarea');
-    ta.value = p.text || '';
-    ta.placeholder = 'Sin texto seleccionable en esta hoja. Puedes escribir notas aquí para narrarlas.';
-    ta.addEventListener('input', (e) => {
-      p.text = e.target.value;
-      p.wordCount = countWords(p.text);
-    });
+    const body = document.createElement('div');
+    body.className = 'readonly-text';
+    body.textContent = p.text || 'Sin texto detectado en esta página.';
 
     card.appendChild(head);
-    card.appendChild(ta);
+    card.appendChild(body);
     el.textCards.appendChild(card);
   });
 
   if (window.lucide) window.lucide.createIcons();
 }
 
-function populateVoices() {
-  const voices = audio.loadVoices();
-  if (!voices.length) return;
-  const prev = el.voiceSelect.value || audio.selectedVoiceURI;
-  el.voiceSelect.innerHTML = '';
-  voices.forEach((v) => {
-    const opt = document.createElement('option');
-    opt.value = v.voiceURI;
-    opt.textContent = `${v.name} (${v.lang})`;
-    el.voiceSelect.appendChild(opt);
-  });
-  if (prev && voices.some((v) => v.voiceURI === prev)) {
-    el.voiceSelect.value = prev;
-    audio.selectedVoiceURI = prev;
+async function renderAdminDashboard() {
+  updateSyncBadge();
+  await refreshAdminLogs();
+
+  const totalBooks = state.books.length;
+  const totalPages = state.books.reduce((s, b) => s + (b.pageCount || b.pages.length || 0), 0);
+  const readsCount = state.logs.filter((l) => l.eventType === 'BOOK_OPEN' || l.eventType === 'PAGE_VIEW').length;
+  const audioCount = state.logs.filter((l) => l.eventType === 'AUDIO_PLAY').length;
+
+  el.kpiBooks.textContent = String(totalBooks);
+  el.kpiPages.textContent = String(totalPages);
+  el.kpiReads.textContent = String(readsCount);
+  el.kpiAudio.textContent = String(audioCount);
+
+  el.adminBookList.innerHTML = '';
+  if (!state.books.length) {
+    el.adminBookList.innerHTML = '<p style="font-size:13px;color:var(--text-muted);margin:0;">Aún no hay PDFs cargados. Sube el primero arriba.</p>';
   } else {
-    el.voiceSelect.value = voices[0].voiceURI;
-    audio.selectedVoiceURI = voices[0].voiceURI;
+    state.books.forEach((bk) => {
+      const row = document.createElement('div');
+      row.className = 'book-row';
+      const isPub = bk.status === 'published';
+
+      row.innerHTML = `
+        <img src="${bk.coverThumb || bk.pages[0]?.thumbUrl || ''}" alt="${bk.title}" />
+        <div class="book-row-meta">
+          <div class="book-row-title">${bk.title}</div>
+          <div class="book-row-sub">
+            <span class="status-badge ${isPub ? 'is-published' : 'is-draft'}">${isPub ? 'Publicado' : 'Borrador'}</span>
+            · ${bk.pageCount || bk.pages.length} págs. · ${bk.totalWords || 0} palabras
+          </div>
+        </div>
+      `;
+
+      const actions = document.createElement('div');
+      actions.style.display = 'flex';
+      actions.style.gap = '6px';
+      actions.style.flexShrink = '0';
+
+      const openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'btn btn-icon';
+      openBtn.title = 'Abrir en lector';
+      openBtn.innerHTML = '<i data-lucide="eye" style="width:15px;height:15px;"></i>';
+      openBtn.addEventListener('click', async () => {
+        if (bk.status !== 'published') {
+          bk.status = 'published';
+          await storage.saveBook(bk);
+        }
+        await selectBook(bk.id, true);
+        switchRole('user');
+      });
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'btn btn-icon';
+      editBtn.title = 'Editar título y texto por página';
+      editBtn.innerHTML = '<i data-lucide="pencil" style="width:15px;height:15px;"></i>';
+      editBtn.addEventListener('click', () => openEditBookModal(bk));
+
+      const togglePubBtn = document.createElement('button');
+      togglePubBtn.type = 'button';
+      togglePubBtn.className = 'btn btn-icon';
+      togglePubBtn.title = isPub ? 'Pasar a borrador' : 'Publicar para usuarios';
+      togglePubBtn.innerHTML = `<i data-lucide="${isPub ? 'eye-off' : 'globe'}" style="width:15px;height:15px;"></i>`;
+      togglePubBtn.addEventListener('click', async () => {
+        bk.status = isPub ? 'draft' : 'published';
+        await storage.saveBook(bk);
+        await recordEvent('ADMIN_STATUS', `Estado cambiado a ${bk.status}`, null, bk);
+        renderAdminDashboard();
+        showToast(bk.status === 'published' ? 'Documento publicado.' : 'Movido a borrador.');
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'btn btn-icon btn-danger';
+      delBtn.title = 'Eliminar documento';
+      delBtn.innerHTML = '<i data-lucide="trash-2" style="width:15px;height:15px;"></i>';
+      delBtn.addEventListener('click', async () => {
+        await storage.deleteBook(bk.id);
+        state.books = state.books.filter((x) => x.id !== bk.id);
+        await recordEvent('ADMIN_DELETE', 'Documento eliminado', null, bk);
+        if (state.activeBookId === bk.id) state.activeBookId = state.books[0]?.id || null;
+        renderAdminDashboard();
+        showToast('Documento eliminado.');
+      });
+
+      actions.append(openBtn, editBtn, togglePubBtn, delBtn);
+      row.appendChild(actions);
+      el.adminBookList.appendChild(row);
+    });
   }
-  el.audioStatus.textContent = `${voices.length} voces listas`;
+
+  if (window.lucide) window.lucide.createIcons();
 }
 
-async function loadPDF(file) {
+async function refreshAdminLogs() {
+  state.logs = await storage.listLogs();
+  renderLogsTable();
+}
+
+function renderLogsTable() {
+  const filtered = state.logFilter === 'ALL'
+    ? state.logs
+    : state.logs.filter((l) => l.eventType === state.logFilter);
+
+  el.adminLogBody.innerHTML = '';
+  if (!filtered.length) {
+    el.adminLogBody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:18px;">No hay registros para este filtro.</td></tr>';
+    return;
+  }
+
+  filtered.slice(0, 120).forEach((l) => {
+    const tr = document.createElement('tr');
+    const dt = new Date(l.createdAt);
+    const timeStr = Number.isNaN(dt.getTime()) ? '' : dt.toLocaleString('es-CO', {
+      month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'
+    });
+    tr.innerHTML = `
+      <td style="color:var(--text-muted);">${timeStr}</td>
+      <td><span class="event-chip">${l.eventType}</span></td>
+      <td style="max-width:170px;overflow:hidden;text-overflow:ellipsis;">${l.bookTitle || '-'}</td>
+      <td>${l.pageNumber ?? '-'}</td>
+      <td style="color:var(--text-muted);">${l.details || '-'}</td>
+    `;
+    el.adminLogBody.appendChild(tr);
+  });
+}
+
+let editingBookRef = null;
+function openEditBookModal(book) {
+  editingBookRef = book;
+  el.editBookTitleInput.value = book.title;
+  el.editBookPagesContainer.innerHTML = '';
+
+  book.pages.forEach((p) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'text-card';
+    wrap.innerHTML = `<div class="text-card-head"><span class="text-card-title">Página ${p.pageNumber}</span></div>`;
+    const ta = document.createElement('textarea');
+    ta.value = p.text || '';
+    ta.dataset.pageNum = String(p.pageNumber);
+    wrap.appendChild(ta);
+    el.editBookPagesContainer.appendChild(wrap);
+  });
+
+  el.editBookModal.classList.add('is-open');
+}
+
+el.saveEditBookBtn.addEventListener('click', async () => {
+  if (!editingBookRef) return;
+  editingBookRef.title = el.editBookTitleInput.value.trim() || editingBookRef.title;
+  el.editBookPagesContainer.querySelectorAll('textarea').forEach((ta) => {
+    const num = parseInt(ta.dataset.pageNum, 10);
+    const pg = editingBookRef.pages.find((p) => p.pageNumber === num);
+    if (pg) {
+      pg.text = ta.value;
+      pg.wordCount = countWords(pg.text);
+    }
+  });
+  editingBookRef.totalWords = editingBookRef.pages.reduce((s, p) => s + (p.wordCount || 0), 0);
+  await storage.saveBook(editingBookRef);
+  await recordEvent('ADMIN_EDIT', 'Título y textos actualizados', null, editingBookRef);
+  el.editBookModal.classList.remove('is-open');
+  renderAdminDashboard();
+  showToast('Cambios guardados.');
+});
+
+el.closeEditBookModalBtn.addEventListener('click', () => el.editBookModal.classList.remove('is-open'));
+
+async function handleAdminPDFUpload(file) {
   if (!file) return;
-  audio.stop();
   el.progressBanner.classList.add('is-visible');
   el.progressFill.style.width = '0%';
   el.progressPercent.textContent = '0%';
-  el.progressLabel.textContent = `Analizando "${file.name}"...`;
+  el.progressLabel.textContent = `Procesando "${file.name}"...`;
 
   try {
     const pages = await parsePDFFile(file, (i, total) => {
       const pct = Math.round((i / total) * 100);
-      el.progressLabel.textContent = `Renderizando y detectando texto · Página ${i} de ${total}`;
+      el.progressLabel.textContent = `Extrayendo texto y páginas (${i}/${total})...`;
       el.progressPercent.textContent = `${pct}%`;
       el.progressFill.style.width = `${pct}%`;
     });
 
-    state.title = file.name.replace(/\.pdf$/i, '');
-    state.pages = pages;
-    flipEngine.setPages(pages);
-    renderThumbnails();
-    syncUI();
-    el.progressBanner.classList.remove('is-visible');
+    const newBook = {
+      title: file.name.replace(/\.pdf$/i, ''),
+      status: 'published',
+      pages
+    };
+    const saved = await storage.saveBook(newBook);
+    saved.pages = await hydratePageImages(saved.pages);
+    state.books.unshift(saved);
+    await recordEvent('ADMIN_UPLOAD', `PDF subido (${saved.pageCount} págs., ${saved.totalWords} palabras)`, null, saved);
 
-    const withText = pages.filter((p) => p.wordCount > 0).length;
-    showToast(`PDF listo: ${pages.length} páginas (${withText} con texto detectado).`);
-    if (el.autoPlayOnFlip.checked) speakVisible();
-  } catch (_) {
     el.progressBanner.classList.remove('is-visible');
-    showToast('No se pudo leer este PDF. Verifica que no esté dañado o protegido.');
+    renderAdminDashboard();
+    showToast(`"${saved.title}" publicado correctamente.`);
+  } catch (err) {
+    el.progressBanner.classList.remove('is-visible');
+    showToast(`Error al procesar PDF: ${err.message || 'archivo inválido'}`);
   }
 }
 
-el.pdfUploadInput.addEventListener('change', (e) => {
-  audio.unlock();
+el.adminPdfInput.addEventListener('change', (e) => {
   const f = e.target.files?.[0];
-  if (f) loadPDF(f);
+  if (f) handleAdminPDFUpload(f);
   e.target.value = '';
+});
+
+el.adminUploadZone.addEventListener('click', () => el.adminPdfInput.click());
+el.adminUploadZone.addEventListener('dragover', (e) => e.preventDefault());
+el.adminUploadZone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  const f = e.dataTransfer?.files?.[0];
+  if (f && (f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'))) {
+    handleAdminPDFUpload(f);
+  } else if (f) {
+    showToast('Suelta un archivo PDF válido.');
+  }
+});
+
+el.openSupabaseModalBtn.addEventListener('click', () => {
+  el.sbUrlInput.value = storage.config.url || '';
+  el.sbKeyInput.value = storage.config.anonKey || '';
+  el.supabaseModal.classList.add('is-open');
+});
+el.closeSupabaseModalBtn.addEventListener('click', () => el.supabaseModal.classList.remove('is-open'));
+
+el.saveSupabaseBtn.addEventListener('click', async () => {
+  try {
+    const mode = await storage.configureSupabase(el.sbUrlInput.value, el.sbKeyInput.value);
+    updateSyncBadge();
+    if (mode === 'supabase') {
+      state.books = await storage.listBooks();
+      renderAdminDashboard();
+      showToast('Supabase conectado y sincronizado.');
+      el.supabaseModal.classList.remove('is-open');
+    } else {
+      showToast('Ingresa URL y Anon Key válidas.');
+    }
+  } catch (err) {
+    showToast(`Error Supabase: ${err.message}`);
+  }
+});
+
+el.disconnectSupabaseBtn.addEventListener('click', async () => {
+  storage.disconnectSupabase();
+  updateSyncBadge();
+  state.books = await storage.listBooks();
+  renderAdminDashboard();
+  showToast('Desconectado. Usando almacenamiento local.');
+});
+
+el.copySqlBtn.addEventListener('click', async () => {
+  const sql = el.sqlSchemaPre.textContent;
+  try {
+    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(sql);
+    showToast('Script SQL copiado.');
+  } catch (_) {}
+});
+
+el.logFilterSelect.addEventListener('change', (e) => {
+  state.logFilter = e.target.value;
+  renderLogsTable();
+});
+
+el.exportLogsCsvBtn.addEventListener('click', () => {
+  const headers = ['Fecha', 'Evento', 'Rol', 'Documento', 'Pagina', 'Detalle'];
+  const rows = state.logs.map((l) => [
+    l.createdAt, l.eventType, l.role, l.bookTitle || '', l.pageNumber ?? '', l.details || ''
+  ].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','));
+  const csv = [headers.join(','), ...rows].join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `registro-actividad-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  showToast('Registro exportado en CSV.');
+});
+
+el.clearLogsBtn.addEventListener('click', async () => {
+  await storage.clearLogs();
+  await renderAdminDashboard();
+  showToast('Registro de actividad limpiado.');
+});
+
+el.roleUserBtn.addEventListener('click', () => switchRole('user'));
+el.roleAdminBtn.addEventListener('click', () => switchRole('admin'));
+
+el.docSelector.addEventListener('change', (e) => {
+  if (e.target.value) selectBook(e.target.value, true);
 });
 
 el.prevBtn.addEventListener('click', () => { audio.unlock(); flipEngine.flipPrev(); });
@@ -258,24 +630,18 @@ el.toggleThumbsBtn.addEventListener('click', () => {
 el.toggleViewBtn.addEventListener('click', () => {
   state.manualViewOverride = true;
   flipEngine.setTwoPageMode(!flipEngine.twoPageMode);
-  syncUI();
+  syncReaderUI();
 });
 
-el.zoomInBtn.addEventListener('click', () => {
-  flipEngine.setZoom(flipEngine.zoom + 0.15);
-  syncUI();
-});
-el.zoomOutBtn.addEventListener('click', () => {
-  flipEngine.setZoom(flipEngine.zoom - 0.15);
-  syncUI();
-});
+el.zoomInBtn.addEventListener('click', () => { flipEngine.setZoom(flipEngine.zoom + 0.15); syncReaderUI(); });
+el.zoomOutBtn.addEventListener('click', () => { flipEngine.setZoom(flipEngine.zoom - 0.15); syncReaderUI(); });
 
 el.themeBtn.addEventListener('click', () => {
   state.themeIndex = (state.themeIndex + 1) % THEMES.length;
   const theme = THEMES[state.themeIndex];
   document.documentElement.setAttribute('data-theme', theme);
-  try { localStorage.setItem('voxfolio_theme', theme); } catch (_) {}
-  showToast(`Tema: ${theme === 'dark' ? 'Studio Oscuro' : theme === 'paper' ? 'Papel Cálido' : 'Aurora Nocturna'}`);
+  try { localStorage.setItem('fb_theme', theme); } catch (_) {}
+  showToast(`Tema: ${theme === 'dark' ? 'Oscuro' : theme === 'paper' ? 'Papel Cálido' : 'Aurora'}`);
 });
 
 function setTextDrawer(open) {
@@ -293,7 +659,6 @@ el.toggleSfxBtn.addEventListener('click', () => {
   audio.soundFxEnabled = !audio.soundFxEnabled;
   el.sfxIcon.setAttribute('data-lucide', audio.soundFxEnabled ? 'volume-2' : 'volume-x');
   if (window.lucide) window.lucide.createIcons();
-  showToast(audio.soundFxEnabled ? 'Sonido de papel activado' : 'Sonido de papel silenciado');
 });
 
 el.playPauseBtn.addEventListener('click', () => {
@@ -307,8 +672,8 @@ el.stopAudioBtn.addEventListener('click', () => audio.stop());
 el.testAudioBtn.addEventListener('click', () => {
   audio.unlock();
   audio.playTestChime();
-  audio.speakPages([{ pageNumber: 0, text: 'Audio de VoxFolio funcionando correctamente.' }]);
-  showToast('Probando salida de voz...');
+  audio.speakPages([{ pageNumber: 0, text: 'Prueba de narración por voz funcionando correctamente.' }]);
+  showToast('Reproduciendo prueba de voz...');
 });
 
 el.pageJumpInput.addEventListener('change', (e) => {
@@ -318,69 +683,46 @@ el.pageJumpInput.addEventListener('change', (e) => {
 
 el.voiceSelect.addEventListener('change', (e) => {
   audio.selectedVoiceURI = e.target.value;
-  try { localStorage.setItem('voxfolio_voice', audio.selectedVoiceURI); } catch (_) {}
   if (audio.isSpeaking) speakVisible();
 });
 
 el.speedPills.querySelectorAll('.speed-pill').forEach((btn) => {
   btn.addEventListener('click', () => {
-    const r = parseFloat(btn.dataset.rate);
-    audio.rate = r;
+    audio.rate = parseFloat(btn.dataset.rate);
     el.speedPills.querySelectorAll('.speed-pill').forEach((b) => b.classList.toggle('is-active', b === btn));
     if (audio.isSpeaking) speakVisible();
   });
 });
 
 el.copyTextBtn.addEventListener('click', async () => {
-  const text = flipEngine
-    .getVisibleIndices()
-    .map((i) => `--- Página ${state.pages[i].pageNumber} ---\n${state.pages[i].text}`)
-    .join('\n\n');
+  const bk = getActiveBook();
+  if (!bk) return;
+  const text = flipEngine.getVisibleIndices().map((i) => `--- Página ${bk.pages[i].pageNumber} ---\n${bk.pages[i].text}`).join('\n\n');
   try {
     if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
-    else {
-      const t = document.createElement('textarea');
-      t.value = text;
-      document.body.appendChild(t);
-      t.select();
-      document.execCommand('copy');
-      t.remove();
-    }
-    showToast('Texto copiado al portapapeles.');
-  } catch (_) {
-    showToast('No se pudo copiar.');
-  }
+    showToast('Texto copiado.');
+  } catch (_) {}
 });
 
 el.downloadTextBtn.addEventListener('click', () => {
-  const full = state.pages.map((p) => `=== Página ${p.pageNumber} ===\n${p.text || '[Sin texto]'}`).join('\n\n');
+  const bk = getActiveBook();
+  if (!bk) return;
+  const full = bk.pages.map((p) => `=== Página ${p.pageNumber} ===\n${p.text || '[Sin texto]'}`).join('\n\n');
   const blob = new Blob([full], { type: 'text/plain;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${state.title || 'libro'}-texto.txt`;
+  a.download = `${bk.title || 'documento'}-texto.txt`;
   document.body.appendChild(a);
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
-  showToast('Archivo .txt descargado.');
-});
-
-let dragCount = 0;
-window.addEventListener('dragenter', (e) => { e.preventDefault(); dragCount++; el.dropOverlay.classList.add('is-visible'); });
-window.addEventListener('dragleave', (e) => { e.preventDefault(); dragCount--; if (dragCount <= 0) { dragCount = 0; el.dropOverlay.classList.remove('is-visible'); } });
-window.addEventListener('dragover', (e) => e.preventDefault());
-window.addEventListener('drop', (e) => {
-  e.preventDefault();
-  dragCount = 0;
-  el.dropOverlay.classList.remove('is-visible');
-  const f = e.dataTransfer?.files?.[0];
-  if (f && (f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'))) loadPDF(f);
-  else if (f) showToast('Por favor suelta un archivo PDF.');
+  recordEvent('TEXT_EXPORT', 'Exportación a TXT');
+  showToast('Texto descargado.');
 });
 
 window.addEventListener('keydown', (e) => {
-  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName)) return;
+  if (state.role !== 'user' || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName)) return;
   if (e.key === 'ArrowRight') { audio.unlock(); flipEngine.flipNext(false); }
   else if (e.key === 'ArrowLeft') { audio.unlock(); flipEngine.flipPrev(); }
   else if (e.key === ' ') {
@@ -392,28 +734,42 @@ window.addEventListener('keydown', (e) => {
 });
 
 const ro = new ResizeObserver(() => {
+  if (state.role !== 'user') return;
   if (!state.manualViewOverride) {
     const shouldTwo = window.innerWidth >= 860;
     if (flipEngine.twoPageMode !== shouldTwo) {
       flipEngine.setTwoPageMode(shouldTwo);
-      syncUI();
+      syncReaderUI();
     }
   }
   flipEngine.resize();
 });
 ro.observe(el.flipbookCanvas.parentElement);
 
-function init() {
+function populateVoices() {
+  const voices = audio.loadVoices();
+  if (!voices.length) return;
+  el.voiceSelect.innerHTML = '';
+  voices.forEach((v) => {
+    const opt = document.createElement('option');
+    opt.value = v.voiceURI;
+    opt.textContent = `${v.name} (${v.lang})`;
+    el.voiceSelect.appendChild(opt);
+  });
+  el.voiceSelect.value = audio.selectedVoiceURI || voices[0].voiceURI;
+  el.audioStatus.textContent = `${voices.length} voces listas`;
+}
+
+async function init() {
   try {
-    const savedTheme = localStorage.getItem('voxfolio_theme');
+    const savedTheme = localStorage.getItem('fb_theme');
     if (savedTheme && THEMES.includes(savedTheme)) {
       state.themeIndex = THEMES.indexOf(savedTheme);
       document.documentElement.setAttribute('data-theme', savedTheme);
     }
-    const savedVoice = localStorage.getItem('voxfolio_voice');
-    if (savedVoice) audio.selectedVoiceURI = savedVoice;
   } catch (_) {}
 
+  updateSyncBadge();
   flipEngine.setTwoPageMode(window.innerWidth >= 860);
   el.thumbRail.classList.toggle('is-collapsed', !state.thumbsOpen);
   el.toggleThumbsBtn.classList.toggle('btn-active', state.thumbsOpen);
@@ -422,10 +778,17 @@ function init() {
   populateVoices();
   if ('speechSynthesis' in window) window.speechSynthesis.onvoiceschanged = populateVoices;
 
-  state.pages = buildDemoPages();
-  flipEngine.setPages(state.pages);
-  renderThumbnails();
-  syncUI();
+  state.books = await storage.listBooks();
+  if (!state.books.length) {
+    const demo = buildSampleBook();
+    await storage.saveBook(demo);
+    state.books = [demo];
+  }
+
+  populateDocSelector();
+  const firstPub = getPublishedBooks()[0];
+  if (firstPub) await selectBook(firstPub.id, true);
+
   if (window.lucide) window.lucide.createIcons();
 }
 
