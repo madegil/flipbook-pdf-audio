@@ -7,8 +7,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./src/styles/theme.css?v=6.0" />
-  <link rel="stylesheet" href="./src/styles/layout.css?v=6.0" />
+  <link rel="stylesheet" href="./src/styles/theme.css?v=6.1" />
+  <link rel="stylesheet" href="./src/styles/layout.css?v=6.1" />
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -398,6 +398,10 @@ create policy "Allow public delete logs" on public.activity_logs for delete usin
         Elige el motor de voces neuronales para narrar tus PDFs con seguimiento palabra por palabra. Las voces de Clipchamp funcionan gratis de forma nativa en Microsoft Edge o en cualquier navegador con clave de Azure Speech.
       </p>
 
+      <div id="voiceDetectionBanner" style="padding:9px 12px;border-radius:10px;border:1px solid var(--border-glass);background:rgba(255,255,255,0.04);font-size:12px;line-height:1.45;color:var(--text-main);">
+        Detectando voces disponibles...
+      </div>
+
       <div style="display:flex;flex-direction:column;gap:8px;">
         <label style="font-size:12px;font-weight:600;">Proveedor activo</label>
         <select id="voiceProviderSelect" class="field-input">
@@ -430,6 +434,6 @@ create policy "Allow public delete logs" on public.activity_logs for delete usin
 
   <div id="toast" class="toast"></div>
 
-  <script type="module" src="./src/app.js?v=6.0"></script>
+  <script type="module" src="./src/app.js?v=6.1"></script>
 </body>
 </html>

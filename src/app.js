@@ -1,8 +1,8 @@
 // Main Controller: White-Label User Reader + Admin Dashboard + Supabase Registry
-import { buildSampleBook, parsePDFFile, hydratePageImages, countWords } from './core/pdfEngine.js';
-import { FlipCanvasEngine } from './core/flipCanvas.js';
-import { AudioStudioEngine } from './core/audioEngine.js';
-import { StorageService } from './core/storageService.js';
+import { buildSampleBook, parsePDFFile, hydratePageImages, countWords } from './core/pdfEngine.js?v=6.1';
+import { FlipCanvasEngine } from './core/flipCanvas.js?v=6.1';
+import { AudioStudioEngine } from './core/audioEngine.js?v=6.1';
+import { StorageService } from './core/storageService.js?v=6.1';
 
 if (window.pdfjsLib) {
   window.pdfjsLib.GlobalWorkerOptions.workerSrc =
@@ -84,6 +84,7 @@ const el = {
   openVoiceModalBtn: document.getElementById('openVoiceModalBtn'),
   openSupabaseModalBtn: document.getElementById('openSupabaseModalBtn'),
   voiceConfigModal: document.getElementById('voiceConfigModal'),
+  voiceDetectionBanner: document.getElementById('voiceDetectionBanner'),
   closeVoiceModalBtn: document.getElementById('closeVoiceModalBtn'),
   voiceProviderSelect: document.getElementById('voiceProviderSelect'),
   elevenConfigFields: document.getElementById('elevenConfigFields'),
@@ -831,6 +832,13 @@ function syncVoiceProviderModalFields() {
   const prov = el.voiceProviderSelect.value;
   el.elevenConfigFields.style.display = prov === 'elevenlabs' ? 'flex' : 'none';
   el.clipchampConfigFields.style.display = prov === 'clipchamp' ? 'flex' : 'none';
+  if (el.voiceDetectionBanner) {
+    const info = audio.getClipchampDetectionInfo();
+    el.voiceDetectionBanner.textContent = info.detail;
+    el.voiceDetectionBanner.style.borderColor = info.status === 'ready'
+      ? 'rgba(16, 185, 129, 0.45)'
+      : 'rgba(245, 158, 11, 0.45)';
+  }
 }
 
 if (el.openVoiceModalBtn) {
@@ -915,13 +923,28 @@ async function init() {
   setTextDrawer(state.textOpen);
 
   populateVoices();
-  if ('speechSynthesis' in window) window.speechSynthesis.onvoiceschanged = populateVoices;
+  if ('speechSynthesis' in window) {
+    window.speechSynthesis.onvoiceschanged = populateVoices;
+    // Edge and Chrome often populate neural voices asynchronously after initial load
+    setTimeout(populateVoices, 250);
+    setTimeout(populateVoices, 900);
+    setTimeout(populateVoices, 1800);
+  }
 
   state.books = await storage.listBooks();
+  const existingDemoIdx = state.books.findIndex((b) => b.id === 'demo-guide-001');
   if (!state.books.length) {
     const demo = buildSampleBook();
     await storage.saveBook(demo);
     state.books = [demo];
+  } else if (
+    existingDemoIdx !== -1 &&
+    (!state.books[existingDemoIdx].pages?.[0]?.wordBoxes?.length)
+  ) {
+    // Auto-upgrade legacy cached demo book so word-by-word highlighting works immediately
+    const freshDemo = buildSampleBook();
+    await storage.saveBook(freshDemo);
+    state.books[existingDemoIdx] = freshDemo;
   }
 
   populateDocSelector();

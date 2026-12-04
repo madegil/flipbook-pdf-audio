@@ -87,11 +87,55 @@ export class AudioStudioEngine {
     }
   }
 
-  getProviderLabel() {
+  getNativeMicrosoftNeuralVoices() {
+    if (!this.browserVoices.length) this.loadBrowserVoices();
+    return this.browserVoices.filter((bv) =>
+      /microsoft/i.test(bv.name) && /online|natural|neural/i.test(bv.name)
+    );
+  }
+
+  getClipchampDetectionInfo() {
     if (this.providerConfig.provider === 'elevenlabs') {
-      return this.providerConfig.elevenApiKey ? 'ElevenLabs API' : 'ElevenLabs (sin API Key)';
+      if (this.providerConfig.elevenApiKey) {
+        return {
+          status: 'ready',
+          shortLabel: 'ElevenLabs API activa',
+          detail: 'Conectado con tu API Key de ElevenLabs (Multilingual v2 + sincronización exacta por milisegundo).'
+        };
+      }
+      return {
+        status: 'warn',
+        shortLabel: 'ElevenLabs (falta API Key)',
+        detail: 'Agrega tu ElevenLabs API Key abajo para usar las voces de ElevenLabs; sin clave se usará la voz del navegador.'
+      };
     }
-    return this.providerConfig.azureKey ? 'Clipchamp Neural (Azure)' : 'Clipchamp / Microsoft Natural';
+
+    if (this.providerConfig.azureKey && this.providerConfig.azureRegion) {
+      return {
+        status: 'ready',
+        shortLabel: 'Clipchamp Neural (Azure API)',
+        detail: `Conectado a Azure Speech (${this.providerConfig.azureRegion}). Voces neuronales de Clipchamp activas en cualquier navegador.`
+      };
+    }
+
+    const msNatural = this.getNativeMicrosoftNeuralVoices();
+    if (msNatural.length > 0) {
+      return {
+        status: 'ready',
+        shortLabel: `Clipchamp nativo (${msNatural.length} voces)`,
+        detail: `Se detectaron ${msNatural.length} voces Microsoft Online (Natural) de Clipchamp directamente en este navegador (gratis, sin API Key).`
+      };
+    }
+
+    return {
+      status: 'warn',
+      shortLabel: 'Voz del navegador (sin Clipchamp nativo)',
+      detail: 'Este navegador (ej. Chrome/Safari) no incluye las voces nativas de Clipchamp. Para oír voces reales de Clipchamp gratis abre el sitio en Microsoft Edge, o configura una clave gratuita de Azure Speech / ElevenLabs aquí.'
+    };
+  }
+
+  getProviderLabel() {
+    return this.getClipchampDetectionInfo().shortLabel;
   }
 
   async fetchElevenLabsVoices(apiKey) {
@@ -130,6 +174,23 @@ export class AudioStudioEngine {
   getAvailableVoices() {
     if (this.providerConfig.provider === 'elevenlabs') {
       return this.elevenVoices;
+    }
+    // If browser natively exposes Microsoft Online (Natural) voices (Edge), surface them first + presets
+    if (!this.providerConfig.azureKey) {
+      const msNatural = this.getNativeMicrosoftNeuralVoices();
+      if (msNatural.length > 0) {
+        const esFirst = [...msNatural].sort((a, b) => {
+          const aEs = a.lang.toLowerCase().startsWith('es') ? 0 : 1;
+          const bEs = b.lang.toLowerCase().startsWith('es') ? 0 : 1;
+          return aEs - bEs || a.name.localeCompare(b.name);
+        });
+        return esFirst.map((bv) => ({
+          id: `native::${bv.name}`,
+          name: bv.name.replace(/^Microsoft\s+/i, '').replace(/\s*Online\s*\(Natural\)/i, ' (Clipchamp)'),
+          lang: bv.lang,
+          nativeName: bv.name
+        }));
+      }
     }
     return CLIPCHAMP_VOICES;
   }
@@ -444,6 +505,11 @@ export class AudioStudioEngine {
 
   _matchBrowserVoice() {
     if (!this.browserVoices.length) this.loadBrowserVoices();
+    if (String(this.selectedVoiceId || '').startsWith('native::')) {
+      const targetName = this.selectedVoiceId.slice('native::'.length);
+      const exactNative = this.browserVoices.find((bv) => bv.name === targetName);
+      if (exactNative) return exactNative;
+    }
     const target = CLIPCHAMP_VOICES.find((v) => v.id === this.selectedVoiceId);
     if (target && this.browserVoices.length) {
       // 1. Exact Microsoft Natural/Neural voice match (works natively in Microsoft Edge!)

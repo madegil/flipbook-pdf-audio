@@ -1,5 +1,5 @@
 // Dual Storage Service: Supabase (Cloud) + IndexedDB/localStorage (Instant Local Fallback)
-import { DEFAULT_SUPABASE_CONFIG } from '../config/supabaseConfig.js';
+import { DEFAULT_SUPABASE_CONFIG } from '../config/supabaseConfig.js?v=6.1';
 
 const LS_CFG_KEY = 'fb_supabase_cfg_v1';
 const LS_LOGS_KEY = 'fb_local_logs_v1';
