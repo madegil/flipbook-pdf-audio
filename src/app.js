@@ -13,7 +13,7 @@ const THEMES = ['dark', 'paper', 'aurora'];
 const storage = new StorageService();
 
 const state = {
-  role: 'user',
+  role: 'user', // 'user' | 'admin'
   books: [],
   activeBookId: null,
   themeIndex: 0,
@@ -66,6 +66,9 @@ const el = {
   speedPills: document.getElementById('speedPills'),
   autoPlayOnFlip: document.getElementById('autoPlayOnFlip'),
   autoFlipOnEnd: document.getElementById('autoFlipOnEnd'),
+  audioDock: document.getElementById('audioDock'),
+  toggleAudioOptsBtn: document.getElementById('toggleAudioOptsBtn'),
+  testAudioMobileBtn: document.getElementById('testAudioMobileBtn'),
   audioStatus: document.getElementById('audioStatus'),
   textDrawer: document.getElementById('textDrawer'),
   detectedStats: document.getElementById('detectedStats'),
@@ -74,6 +77,7 @@ const el = {
   downloadTextBtn: document.getElementById('downloadTextBtn'),
   closeDrawerBtn: document.getElementById('closeDrawerBtn'),
 
+  // Admin elements
   adminPdfInput: document.getElementById('adminPdfInput'),
   adminUploadZone: document.getElementById('adminUploadZone'),
   openSupabaseModalBtn: document.getElementById('openSupabaseModalBtn'),
@@ -87,6 +91,7 @@ const el = {
   clearLogsBtn: document.getElementById('clearLogsBtn'),
   adminLogBody: document.getElementById('adminLogBody'),
 
+  // Supabase Modal
   supabaseModal: document.getElementById('supabaseModal'),
   closeSupabaseModalBtn: document.getElementById('closeSupabaseModalBtn'),
   sbUrlInput: document.getElementById('sbUrlInput'),
@@ -96,6 +101,7 @@ const el = {
   copySqlBtn: document.getElementById('copySqlBtn'),
   sqlSchemaPre: document.getElementById('sqlSchemaPre'),
 
+  // Edit Text Modal (Admin)
   editBookModal: document.getElementById('editBookModal'),
   editBookTitleInput: document.getElementById('editBookTitleInput'),
   editBookPagesContainer: document.getElementById('editBookPagesContainer'),
@@ -307,6 +313,7 @@ function renderTextCards() {
     });
     head.appendChild(readBtn);
 
+    // User view is read-only; Admin edits text from the Admin dashboard
     const body = document.createElement('div');
     body.className = 'readonly-text';
     body.textContent = p.text || 'Sin texto detectado en esta página.';
@@ -319,6 +326,7 @@ function renderTextCards() {
   if (window.lucide) window.lucide.createIcons();
 }
 
+// ADMIN DASHBOARD
 async function renderAdminDashboard() {
   updateSyncBadge();
   await refreshAdminLogs();
@@ -354,9 +362,7 @@ async function renderAdminDashboard() {
       `;
 
       const actions = document.createElement('div');
-      actions.style.display = 'flex';
-      actions.style.gap = '6px';
-      actions.style.flexShrink = '0';
+      actions.className = 'book-row-actions';
 
       const openBtn = document.createElement('button');
       openBtn.type = 'button';
@@ -448,6 +454,7 @@ function renderLogsTable() {
   });
 }
 
+// Admin Edit Book Modal
 let editingBookRef = null;
 function openEditBookModal(book) {
   editingBookRef = book;
@@ -489,6 +496,7 @@ el.saveEditBookBtn.addEventListener('click', async () => {
 
 el.closeEditBookModalBtn.addEventListener('click', () => el.editBookModal.classList.remove('is-open'));
 
+// Admin PDF Upload
 async function handleAdminPDFUpload(file) {
   if (!file) return;
   el.progressBanner.classList.add('is-visible');
@@ -541,6 +549,7 @@ el.adminUploadZone.addEventListener('drop', (e) => {
   }
 });
 
+// Supabase Modal Events
 el.openSupabaseModalBtn.addEventListener('click', () => {
   el.sbUrlInput.value = storage.config.url || '';
   el.sbKeyInput.value = storage.config.anonKey || '';
@@ -581,6 +590,7 @@ el.copySqlBtn.addEventListener('click', async () => {
   } catch (_) {}
 });
 
+// Logs Filter & Export
 el.logFilterSelect.addEventListener('change', (e) => {
   state.logFilter = e.target.value;
   renderLogsTable();
@@ -610,6 +620,7 @@ el.clearLogsBtn.addEventListener('click', async () => {
   showToast('Registro de actividad limpiado.');
 });
 
+// Topbar & Reader Controls
 el.roleUserBtn.addEventListener('click', () => switchRole('user'));
 el.roleAdminBtn.addEventListener('click', () => switchRole('admin'));
 
@@ -668,6 +679,19 @@ el.playPauseBtn.addEventListener('click', () => {
 });
 
 el.stopAudioBtn.addEventListener('click', () => audio.stop());
+
+if (el.toggleAudioOptsBtn && el.audioDock) {
+  el.toggleAudioOptsBtn.addEventListener('click', () => {
+    const expanded = el.audioDock.classList.toggle('is-expanded');
+    el.toggleAudioOptsBtn.classList.toggle('btn-active', expanded);
+    el.toggleAudioOptsBtn.setAttribute('aria-expanded', String(expanded));
+    requestAnimationFrame(() => flipEngine.resize());
+  });
+}
+
+if (el.testAudioMobileBtn) {
+  el.testAudioMobileBtn.addEventListener('click', () => el.testAudioBtn.click());
+}
 
 el.testAudioBtn.addEventListener('click', () => {
   audio.unlock();

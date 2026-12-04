@@ -2,13 +2,13 @@
 <html lang="es" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Lector Interactivo PDF con Audio</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./src/styles/theme.css?v=4.0" />
-  <link rel="stylesheet" href="./src/styles/layout.css?v=4.0" />
+  <link rel="stylesheet" href="./src/styles/theme.css?v=5.0" />
+  <link rel="stylesheet" href="./src/styles/layout.css?v=5.0" />
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -44,7 +44,7 @@
           <button id="toggleThumbsBtn" type="button" class="btn btn-icon hide-sm" title="Miniaturas">
             <i data-lucide="layout-grid" style="width:15px;height:15px;"></i>
           </button>
-          <button id="toggleViewBtn" type="button" class="btn" title="1 o 2 páginas">
+          <button id="toggleViewBtn" type="button" class="btn hide-sm" title="1 o 2 páginas">
             <i data-lucide="columns-2" style="width:15px;height:15px;"></i>
             <span id="viewModeLabel" class="hide-sm">2 Páginas</span>
           </button>
@@ -103,9 +103,9 @@
           </button>
         </div>
 
-        <div class="audio-dock">
-          <div class="dock-row">
-            <div class="dock-group">
+        <div id="audioDock" class="audio-dock">
+          <div class="dock-primary-row">
+            <div class="dock-group dock-playback">
               <button id="playPauseBtn" type="button" class="play-orb">
                 <i id="playPauseIcon" data-lucide="play" style="width:15px;height:15px;"></i>
                 <span id="playPauseLabel">Escuchar</span>
@@ -113,20 +113,25 @@
               <button id="stopAudioBtn" type="button" class="btn btn-icon" title="Detener">
                 <i data-lucide="square" style="width:14px;height:14px;"></i>
               </button>
-              <button id="testAudioBtn" type="button" class="btn" title="Probar voz">
+              <button id="testAudioBtn" type="button" class="btn hide-sm" title="Probar voz">
                 <i data-lucide="audio-lines" style="width:14px;height:14px;"></i>
-                <span class="hide-sm">Probar voz</span>
+                <span>Probar voz</span>
               </button>
               <canvas id="waveCanvas" width="84" height="28"></canvas>
             </div>
 
-            <div class="page-pill">
-              <span>Pág.</span>
-              <input id="pageJumpInput" type="number" min="1" value="1" />
-              <span id="totalPagesLabel">/ 4</span>
+            <div class="dock-group dock-meta">
+              <div class="page-pill">
+                <span class="hide-xs">Pág.</span>
+                <input id="pageJumpInput" type="number" min="1" value="1" aria-label="Número de página" />
+                <span id="totalPagesLabel">/ 4</span>
+              </div>
+              <button id="toggleAudioOptsBtn" type="button" class="btn btn-icon show-mobile-only" title="Ajustes de audio" aria-expanded="false" aria-controls="dockAdvanced">
+                <i data-lucide="sliders-horizontal" style="width:15px;height:15px;"></i>
+              </button>
             </div>
 
-            <div class="dock-group">
+            <div id="dockVoiceDesktop" class="dock-group dock-voice-group">
               <select id="voiceSelect" class="voice-select" aria-label="Voz">
                 <option value="">Voz automática</option>
               </select>
@@ -139,18 +144,24 @@
             </div>
           </div>
 
-          <div class="dock-footer">
-            <div class="dock-group" style="gap:14px;">
+          <div id="dockAdvanced" class="dock-footer">
+            <div class="dock-group dock-toggles">
               <label class="toggle-label">
                 <input id="autoPlayOnFlip" type="checkbox" checked />
-                <span>Audio automático al cambiar de página</span>
+                <span>Audio automático al pasar</span>
               </label>
               <label class="toggle-label">
                 <input id="autoFlipOnEnd" type="checkbox" checked />
                 <span>Pasar página automáticamente</span>
               </label>
             </div>
-            <span id="audioStatus">Listo para narrar</span>
+            <div class="dock-status-row">
+              <span id="audioStatus">Listo para narrar</span>
+              <button id="testAudioMobileBtn" type="button" class="btn show-mobile-only" style="padding:5px 10px;font-size:11.5px;">
+                <i data-lucide="audio-lines" style="width:13px;height:13px;"></i>
+                <span>Probar voz</span>
+              </button>
+            </div>
           </div>
         </div>
       </section>
@@ -212,6 +223,7 @@
           </div>
 
           <div class="admin-grid">
+            <!-- Library Management -->
             <div class="panel-card">
               <div class="panel-head">
                 <h3 class="panel-title">Biblioteca de PDFs</h3>
@@ -228,6 +240,7 @@
               <div id="adminBookList" class="book-list"></div>
             </div>
 
+            <!-- Activity Registry -->
             <div class="panel-card">
               <div class="panel-head">
                 <h3 class="panel-title">Registro de actividad</h3>
@@ -299,6 +312,7 @@
       </div>
 
       <pre id="sqlSchemaPre" class="code-block">-- Ejecuta este script en el SQL Editor de tu proyecto Supabase
+-- 1. Tabla de libros publicados y borradores
 create table if not exists public.flipbooks (
   id uuid primary key default gen_random_uuid(),
   title text not null,
@@ -311,6 +325,7 @@ create table if not exists public.flipbooks (
   updated_at timestamptz not null default now()
 );
 
+-- 2. Tabla de registro de actividad (lecturas, páginas, audio, gestión)
 create table if not exists public.activity_logs (
   id uuid primary key default gen_random_uuid(),
   event_type text not null,
@@ -322,12 +337,23 @@ create table if not exists public.activity_logs (
   created_at timestamptz not null default now()
 );
 
+-- 3. Habilitar Row Level Security (acceso abierto para pruebas rápidas; restringir con Auth en producción)
 alter table public.flipbooks enable row level security;
 alter table public.activity_logs enable row level security;
+
+drop policy if exists "Allow public read flipbooks" on public.flipbooks;
 create policy "Allow public read flipbooks" on public.flipbooks for select using (true);
+
+drop policy if exists "Allow public write flipbooks" on public.flipbooks;
 create policy "Allow public write flipbooks" on public.flipbooks for all using (true) with check (true);
+
+drop policy if exists "Allow public read logs" on public.activity_logs;
 create policy "Allow public read logs" on public.activity_logs for select using (true);
+
+drop policy if exists "Allow public insert logs" on public.activity_logs;
 create policy "Allow public insert logs" on public.activity_logs for insert with check (true);
+
+drop policy if exists "Allow public delete logs" on public.activity_logs;
 create policy "Allow public delete logs" on public.activity_logs for delete using (true);</pre>
     </div>
   </div>
@@ -354,6 +380,6 @@ create policy "Allow public delete logs" on public.activity_logs for delete usin
 
   <div id="toast" class="toast"></div>
 
-  <script type="module" src="./src/app.js?v=4.0"></script>
+  <script type="module" src="./src/app.js?v=5.0"></script>
 </body>
 </html>

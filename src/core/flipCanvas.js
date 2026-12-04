@@ -1,4 +1,4 @@
-// VoxFolio v3 — Interactive 60FPS HTML5 Canvas Flipbook Engine
+// Interactive 60FPS HTML5 Canvas Flipbook Engine
 export class FlipCanvasEngine {
   constructor(canvas, callbacks = {}) {
     this.canvas = canvas;
@@ -11,13 +11,15 @@ export class FlipCanvasEngine {
     this.zoom = 1.0;
     this.speakingPageNumber = null;
 
+    // Flip animation state
     this.animating = false;
     this.dragging = false;
-    this.flipDir = 0;
-    this.flipProgress = 0;
-    this.hoverCorner = null;
+    this.flipDir = 0; // 1 = next, -1 = prev
+    this.flipProgress = 0; // 0 -> 1
+    this.hoverCorner = null; // 'right' | 'left' | null
     this.dragStartX = 0;
 
+    // Computed layout metrics
     this.metrics = { x: 0, y: 0, pageW: 300, pageH: 400, totalW: 600, cols: 2 };
 
     this._bindEvents();
@@ -108,8 +110,8 @@ export class FlipCanvasEngine {
     if (!parent) return;
     const rect = parent.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.max(280, Math.floor(rect.width));
-    const h = Math.max(240, Math.floor(rect.height));
+    const w = Math.max(200, Math.floor(rect.width));
+    const h = Math.max(200, Math.floor(rect.height));
 
     this.canvas.width = Math.floor(w * dpr);
     this.canvas.height = Math.floor(h * dpr);
@@ -121,8 +123,8 @@ export class FlipCanvasEngine {
     const aspect = (refPage.width || 820) / (refPage.height || 1120);
     const cols = this.twoPageMode ? 2 : 1;
 
-    const padX = w < 640 ? 48 : 112;
-    const padY = w < 640 ? 22 : 42;
+    const padX = w < 640 ? 16 : 112;
+    const padY = w < 640 ? 12 : 42;
     const availW = Math.max(160, w - padX);
     const availH = Math.max(180, h - padY);
 
@@ -191,10 +193,12 @@ export class FlipCanvasEngine {
       this.dragging = false;
       const moved = this.flipProgress;
       if (moved < 0.06) {
+        // Treat as a tap/click to flip cleanly
         this._startFlip(this.flipDir, 0.06, false);
       } else if (moved >= 0.22) {
         this._startFlip(this.flipDir, moved, false);
       } else {
+        // Snap back
         this.flipProgress = 0;
         this.flipDir = 0;
       }
@@ -226,6 +230,7 @@ export class FlipCanvasEngine {
     ctx.fillStyle = '#fcfaf5';
     ctx.fillRect(x, y, w, h);
 
+    // Fit preserving exact PDF page ratio without distortion
     const imgRatio = page.width / page.height;
     const boxRatio = w / h;
     let dw = w, dh = h, dx = x, dy = y;
@@ -238,6 +243,7 @@ export class FlipCanvasEngine {
     }
     ctx.drawImage(page.canvas, dx, dy, dw, dh);
 
+    // Active speaking glow border
     if (this.speakingPageNumber === page.pageNumber) {
       ctx.save();
       ctx.strokeStyle = '#f59e0b';
@@ -251,6 +257,7 @@ export class FlipCanvasEngine {
     const ctx = this.ctx;
     const { x, y, totalW, pageH } = this.metrics;
 
+    // Soft studio drop shadow
     ctx.save();
     ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
     ctx.shadowBlur = 46;
@@ -261,6 +268,7 @@ export class FlipCanvasEngine {
     ctx.fill();
     ctx.restore();
 
+    // Layered paper thickness on outer edges
     ctx.fillStyle = '#e5dfd3';
     ctx.fillRect(x - 3, y + 2, 3, pageH - 4);
     ctx.fillRect(x + totalW, y + 2, 3, pageH - 4);
@@ -320,6 +328,7 @@ export class FlipCanvasEngine {
     const step = this.getStep();
 
     if (!this.twoPageMode) {
+      // Single-page smooth curl sweep
       const current = this.pages[this.currentIndex];
       const targetIdx = this.flipDir === 1 ? this.currentIndex + 1 : this.currentIndex - 1;
       const target = this.pages[targetIdx];
@@ -334,6 +343,7 @@ export class FlipCanvasEngine {
         this._drawPageImage(current, x, y, pageW, pageH);
         ctx.restore();
 
+        // Curled paper highlight strip
         const curlW = Math.sin(p * Math.PI) * 38;
         if (curlW > 1) {
           const g = ctx.createLinearGradient(foldX - curlW, y, foldX + curlW * 0.5, y);
@@ -357,16 +367,18 @@ export class FlipCanvasEngine {
       return;
     }
 
+    // Two-page realistic book-spine 3D projection on Canvas
     const spineX = x + pageW;
-    const angle = p * Math.PI;
-    const cosA = Math.cos(angle);
-    const sinA = Math.sin(angle);
+    const angle = p * Math.PI; // 0 -> PI
+    const cosA = Math.cos(angle); // 1 -> -1
+    const sinA = Math.sin(angle); // 0 -> 1 -> 0
 
     const oldL = this.pages[this.currentIndex];
     const oldR = this.pages[this.currentIndex + 1];
     const newL = this.pages[this.currentIndex + this.flipDir * step];
     const newR = this.pages[this.currentIndex + this.flipDir * step + 1];
 
+    // Static underlying spread
     if (this.flipDir === 1) {
       this._drawPageImage(oldL, x, y, pageW, pageH);
       this._drawPageImage(newR || newL, spineX, y, pageW, pageH);
@@ -377,6 +389,7 @@ export class FlipCanvasEngine {
 
     this._drawSpineShadow();
 
+    // Cast dynamic shadow onto underlying page
     const shadowAlpha = sinA * 0.34;
     if (shadowAlpha > 0.01) {
       ctx.save();
@@ -390,6 +403,7 @@ export class FlipCanvasEngine {
       ctx.restore();
     }
 
+    // Project turning leaf width & slight vertical lift for paper arch
     const projW = Math.max(2, Math.abs(cosA) * pageW);
     const liftY = -sinA * 8;
     const isFirstHalf = p < 0.5;
@@ -420,6 +434,7 @@ export class FlipCanvasEngine {
       ctx.shadowOffsetX = (this.flipDir === 1 ? -1 : 1) * 10 * sinA;
       this._drawPageImage(leafPage, leafX, y + liftY, projW, pageH);
 
+      // Specular paper sheen along the curve
       const sheen = ctx.createLinearGradient(leafX, y, leafX + projW, y);
       sheen.addColorStop(0, `rgba(0,0,0,${0.18 * sinA})`);
       sheen.addColorStop(0.5, `rgba(255,255,255,${0.24 * sinA})`);
@@ -452,6 +467,7 @@ export class FlipCanvasEngine {
       }
     }
 
+    // Clear and render frame
     this.ctx.clearRect(0, 0, this.viewW || this.canvas.width, this.viewH || this.canvas.height);
 
     if (this.pages.length) {
