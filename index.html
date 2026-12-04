@@ -1,0 +1,1242 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VoxFolio — Flipping Book PDF con Audio Automático</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-desk: #161513;
+      --bg-surface: #211f1c;
+      --bg-elevated: #2b2824;
+      --border-subtle: rgba(255, 248, 235, 0.1);
+      --text-primary: #f5f2eb;
+      --text-secondary: #b5afa4;
+      --accent: #e09f3e;
+      --accent-hover: #ebb158;
+      --paper: #fcfaf5;
+      --paper-ink: #1f1d1a;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: var(--bg-desk);
+      color: var(--text-primary);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    .font-serif-book {
+      font-family: 'Newsreader', Georgia, serif;
+    }
+
+    /* 3D Book Stage */
+    .book-stage {
+      perspective: 2200px;
+      perspective-origin: 50% 45%;
+    }
+
+    .book-spread {
+      position: relative;
+      display: flex;
+      justify-content: center;
+      align-items: stretch;
+      transform-style: preserve-3d;
+      transition: transform 0.35s ease;
+    }
+
+    .page-sheet {
+      position: relative;
+      background: var(--paper);
+      color: var(--paper-ink);
+      box-shadow:
+        0 20px 50px rgba(0, 0, 0, 0.55),
+        0 2px 8px rgba(0, 0, 0, 0.3);
+      overflow: hidden;
+      user-select: none;
+    }
+
+    .page-sheet.left-page {
+      border-radius: 6px 0 0 6px;
+      background-image: linear-gradient(to right, rgba(0, 0, 0, 0.03) 0%, transparent 6%, transparent 90%, rgba(0, 0, 0, 0.12) 100%);
+    }
+
+    .page-sheet.right-page {
+      border-radius: 0 6px 6px 0;
+      background-image: linear-gradient(to left, rgba(0, 0, 0, 0.03) 0%, transparent 6%, transparent 90%, rgba(0, 0, 0, 0.1) 100%);
+    }
+
+    .page-sheet.single-page {
+      border-radius: 6px;
+      background-image: linear-gradient(to right, rgba(0, 0, 0, 0.08) 0%, transparent 5%, transparent 96%, rgba(0, 0, 0, 0.04) 100%);
+    }
+
+    .page-sheet canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    /* Animated Flip Overlay */
+    .flip-leaf {
+      position: absolute;
+      top: 0;
+      height: 100%;
+      transform-style: preserve-3d;
+      pointer-events: none;
+      z-index: 30;
+      transition: transform 0.62s cubic-bezier(0.645, 0.045, 0.355, 1);
+    }
+
+    .flip-leaf.flip-next {
+      right: 0;
+      transform-origin: left center;
+      transform: rotateY(0deg);
+    }
+
+    .flip-leaf.flip-next.is-flipping {
+      transform: rotateY(-180deg);
+    }
+
+    .flip-leaf.flip-prev {
+      left: 0;
+      transform-origin: right center;
+      transform: rotateY(0deg);
+    }
+
+    .flip-leaf.flip-prev.is-flipping {
+      transform: rotateY(180deg);
+    }
+
+    .flip-face {
+      position: absolute;
+      inset: 0;
+      backface-visibility: hidden;
+      background: var(--paper);
+      overflow: hidden;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+    }
+
+    .flip-face.back {
+      transform: rotateY(180deg);
+    }
+
+    /* Active reading highlight ring */
+    .page-speaking-ring {
+      box-shadow: inset 0 0 0 3px rgba(224, 159, 62, 0.75);
+    }
+
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.16);
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(255, 255, 255, 0.28);
+    }
+
+    /* Audio wave animation */
+    @keyframes eqBar {
+      0%, 100% { transform: scaleY(0.35); }
+      50% { transform: scaleY(1); }
+    }
+    .eq-bar {
+      animation: eqBar 0.9s ease-in-out infinite;
+      transform-origin: bottom;
+    }
+    .eq-bar:nth-child(2) { animation-delay: 0.15s; }
+    .eq-bar:nth-child(3) { animation-delay: 0.3s; }
+    .eq-bar:nth-child(4) { animation-delay: 0.45s; }
+  </style>
+</head>
+<body class="flex flex-col min-h-screen">
+
+  <!-- Top Header -->
+  <header class="border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur sticky top-0 z-40">
+    <div class="max-w-7xl mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-8 h-8 rounded-lg bg-[var(--accent)]/15 border border-[var(--accent)]/40 flex items-center justify-center shrink-0">
+          <i data-lucide="book-open" class="w-4 h-4 text-[var(--accent)]"></i>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-sm sm:text-base font-semibold tracking-tight truncate">VoxFolio</h1>
+          <p id="bookTitleBadge" class="text-[11px] text-[var(--text-secondary)] truncate">Libro de demostración · 4 páginas</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <label for="pdfUploadInput" class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[#161513] font-medium text-xs sm:text-sm transition-colors">
+          <i data-lucide="file-up" class="w-4 h-4"></i>
+          <span>Montar PDF</span>
+        </label>
+        <input id="pdfUploadInput" type="file" accept="application/pdf,.pdf" class="hidden" />
+
+        <button id="toggleViewBtn" type="button" title="Alternar vista 1 o 2 páginas" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-white/10 text-xs sm:text-sm text-[var(--text-primary)] border border-[var(--border-subtle)] transition-colors">
+          <i data-lucide="columns-2" class="w-4 h-4"></i>
+          <span id="viewModeLabel" class="hidden md:inline">2 Páginas</span>
+        </button>
+
+        <button id="toggleTextPanelBtn" type="button" title="Ver texto detectado" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-white/10 text-xs sm:text-sm text-[var(--text-primary)] border border-[var(--border-subtle)] transition-colors">
+          <i data-lucide="file-text" class="w-4 h-4"></i>
+          <span class="hidden md:inline">Texto</span>
+        </button>
+
+        <button id="toggleSoundFxBtn" type="button" title="Sonido al pasar página" class="p-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-white/10 text-[var(--text-primary)] border border-[var(--border-subtle)] transition-colors">
+          <i id="soundFxIcon" data-lucide="volume-2" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Processing Banner (Hidden unless loading PDF) -->
+  <div id="processingBanner" class="hidden bg-[var(--bg-elevated)] border-b border-[var(--border-subtle)] px-4 py-2.5">
+    <div class="max-w-4xl mx-auto flex items-center gap-3">
+      <div class="w-4 h-4 rounded-full border-2 border-[var(--accent)] border-t-transparent animate-spin shrink-0"></div>
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center justify-between text-xs mb-1">
+          <span id="processingLabel" class="font-medium text-[var(--text-primary)]">Procesando PDF y detectando texto...</span>
+          <span id="processingPercent" class="text-[var(--text-secondary)]">0%</span>
+        </div>
+        <div class="w-full h-1.5 bg-black/40 rounded-full overflow-hidden">
+          <div id="processingBar" class="h-full bg-[var(--accent)] transition-all duration-200" style="width: 0%"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
+
+    <!-- Dropzone Overlay -->
+    <div id="dropOverlay" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-6 pointer-events-none">
+      <div class="border-2 border-dashed border-[var(--accent)] rounded-2xl bg-[var(--bg-surface)] px-10 py-12 text-center max-w-md">
+        <i data-lucide="book-up" class="w-12 h-12 text-[var(--accent)] mx-auto mb-3"></i>
+        <p class="text-lg font-semibold">Suelta tu PDF aquí</p>
+        <p class="text-sm text-[var(--text-secondary)] mt-1">Detectaremos el texto de cada página y generaremos la narración automáticamente.</p>
+      </div>
+    </div>
+
+    <!-- Flipbook Viewport -->
+    <section class="flex-1 flex flex-col justify-between p-3 sm:p-5 overflow-hidden">
+
+      <!-- Book Stage -->
+      <div class="flex-1 flex items-center justify-center relative min-h-[340px]">
+        <!-- Prev Page Button -->
+        <button id="prevBtn" type="button" aria-label="Página anterior" class="z-20 mr-1 sm:mr-3 p-2 sm:p-2.5 rounded-full bg-[var(--bg-surface)]/90 hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] shadow-lg disabled:opacity-30 disabled:cursor-not-allowed transition-all">
+          <i data-lucide="chevron-left" class="w-5 h-5"></i>
+        </button>
+
+        <!-- 3D Spread Container -->
+        <div class="book-stage flex items-center justify-center max-w-full">
+          <div id="bookSpread" class="book-spread relative">
+            <!-- Pages rendered dynamically -->
+          </div>
+        </div>
+
+        <!-- Next Page Button -->
+        <button id="nextBtn" type="button" aria-label="Página siguiente" class="z-20 ml-1 sm:ml-3 p-2 sm:p-2.5 rounded-full bg-[var(--bg-surface)]/90 hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] shadow-lg disabled:opacity-30 disabled:cursor-not-allowed transition-all">
+          <i data-lucide="chevron-right" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Bottom Audio & Page Controls -->
+      <div class="mt-3 max-w-4xl w-full mx-auto bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-3 sm:px-4 sm:py-3 shadow-xl">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+
+          <!-- Audio Playback Controls -->
+          <div class="flex items-center gap-2 flex-wrap">
+            <button id="playPauseBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[#161513] font-semibold text-xs sm:text-sm transition-colors">
+              <i id="playPauseIcon" data-lucide="play" class="w-4 h-4"></i>
+              <span id="playPauseLabel">Escuchar</span>
+            </button>
+
+            <button id="stopAudioBtn" type="button" title="Detener narración" class="p-2 rounded-xl bg-[var(--bg-elevated)] hover:bg-white/10 border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors">
+              <i data-lucide="square" class="w-4 h-4"></i>
+            </button>
+
+            <!-- Speaking Indicator -->
+            <div id="speakingIndicator" class="hidden items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--accent)]/10 border border-[var(--accent)]/30 text-[var(--accent)] text-xs font-medium">
+              <span class="flex items-end gap-0.5 h-3">
+                <span class="eq-bar w-0.5 h-3 bg-[var(--accent)] rounded-full"></span>
+                <span class="eq-bar w-0.5 h-2 bg-[var(--accent)] rounded-full"></span>
+                <span class="eq-bar w-0.5 h-3 bg-[var(--accent)] rounded-full"></span>
+                <span class="eq-bar w-0.5 h-2.5 bg-[var(--accent)] rounded-full"></span>
+              </span>
+              <span id="speakingPageTag">Leyendo pág. 1</span>
+            </div>
+          </div>
+
+          <!-- Page Scrubber -->
+          <div class="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+            <span>Página</span>
+            <input id="pageJumpInput" type="number" min="1" value="1" class="w-12 px-2 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-center text-[var(--text-primary)] font-medium focus:outline-none focus:border-[var(--accent)]" />
+            <span id="totalPagesLabel">de 4</span>
+          </div>
+
+          <!-- Voice & Speed Controls -->
+          <div class="flex items-center gap-2 flex-wrap">
+            <select id="voiceSelect" aria-label="Seleccionar voz" class="max-w-[165px] px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]">
+              <option value="">Voz del sistema</option>
+            </select>
+
+            <div class="flex items-center gap-1.5 bg-[var(--bg-elevated)] border border-[var(--border-subtle)] rounded-lg px-2 py-1">
+              <span class="text-[11px] text-[var(--text-secondary)]">Vel.</span>
+              <input id="rateRange" type="range" min="0.7" max="1.8" step="0.1" value="1.0" class="w-14 accent-[var(--accent)] cursor-pointer" />
+              <span id="rateValue" class="text-[11px] font-medium w-7 text-right">1.0x</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Auto-play toggles row -->
+        <div class="mt-2.5 pt-2.5 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
+          <div class="flex flex-wrap items-center gap-4">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+              <input id="autoPlayOnFlip" type="checkbox" checked class="rounded accent-[var(--accent)] cursor-pointer" />
+              <span>Generar audio automático al cambiar de página</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+              <input id="autoFlipOnEnd" type="checkbox" checked class="rounded accent-[var(--accent)] cursor-pointer" />
+              <span>Pasar página automáticamente al terminar</span>
+            </label>
+          </div>
+          <div id="audioSupportStatus" class="text-[11px] text-[var(--text-secondary)]">
+            Síntesis de voz lista
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right / Bottom Extracted Text Drawer -->
+    <aside id="textPanel" class="w-full lg:w-96 border-t lg:border-t-0 lg:border-l border-[var(--border-subtle)] bg-[var(--bg-surface)] flex flex-col max-h-[42vh] lg:max-h-none">
+      <div class="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-semibold">Texto detectado</h2>
+          <p id="detectedStats" class="text-[11px] text-[var(--text-secondary)]">Mostrando texto de la vista actual</p>
+        </div>
+        <div class="flex items-center gap-1">
+          <button id="copyTextBtn" type="button" title="Copiar texto de esta página" class="p-1.5 rounded-lg hover:bg-white/10 text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors">
+            <i data-lucide="copy" class="w-4 h-4"></i>
+          </button>
+          <button id="downloadTextBtn" type="button" title="Descargar todo el texto (.txt)" class="p-1.5 rounded-lg hover:bg-white/10 text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors">
+            <i data-lucide="download" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <div id="textCardsContainer" class="flex-1 overflow-y-auto p-4 space-y-4">
+        <!-- Page text cards rendered dynamically -->
+      </div>
+    </aside>
+  </main>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-[var(--bg-elevated)] border border-[var(--accent)]/40 text-xs sm:text-sm text-[var(--text-primary)] shadow-2xl">
+  </div>
+
+  <script>
+    // Configure PDF.js worker
+    if (window.pdfjsLib) {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    // Demo book pages (pre-loaded so the app is immediately interactive)
+    const DEMO_PAGES = [
+      {
+        pageNumber: 1,
+        title: 'Capítulo I · El Despertar del Libro',
+        subtitle: 'Edición Interactiva con Narración Automática',
+        body: 'Bienvenido a VoxFolio. Arrastra o monta cualquier archivo PDF desde el botón superior para transformar tus documentos en un libro interactivo con efecto de giro de página y lectura por voz automática.',
+        footer: 'Página 1 · VoxFolio Demo'
+      },
+      {
+        pageNumber: 2,
+        title: 'Detección Inteligente de Texto',
+        subtitle: 'Análisis página por página',
+        body: 'Al cargar un PDF, el motor analiza cada hoja de forma local en tu navegador, extrae los párrafos respetando el orden de lectura y prepara inmediatamente el guion de audio sin enviar tus archivos a servidores externos.',
+        footer: 'Página 2 · VoxFolio Demo'
+      },
+      {
+        pageNumber: 3,
+        title: 'Audio Automático y Manos Libres',
+        subtitle: 'Escucha continua entre páginas',
+        body: 'Activa la reproducción automática para que el narrador lea la página en curso y avance a la siguiente al finalizar. Puedes ajustar la velocidad, elegir la voz de tu sistema y editar cualquier fragmento en el panel lateral.',
+        footer: 'Página 3 · VoxFolio Demo'
+      },
+      {
+        pageNumber: 4,
+        title: 'Listo para tus propios PDFs',
+        subtitle: 'Manuales, cuentos, informes o apuntes',
+        body: 'Prueba pasando estas páginas con las flechas del teclado o haz clic en "Montar PDF" para cargar tu propio documento. También puedes exportar todo el texto detectado en formato TXT con un solo clic.',
+        footer: 'Página 4 · VoxFolio Demo'
+      }
+    ];
+
+    const state = {
+      bookTitle: 'Libro de demostración',
+      pages: [], // { pageNumber, width, height, canvasDataUrl, text, wordCount }
+      currentPageIndex: 0, // 0-based index of left (or single) page
+      twoPageMode: window.innerWidth >= 900,
+      textPanelOpen: true,
+      soundFxEnabled: true,
+      isFlipping: false,
+      isSpeaking: false,
+      speakingPageNumber: null,
+      voices: [],
+      selectedVoiceURI: '',
+      rate: 1.0,
+      audioCtx: null,
+      speechQueue: []
+    };
+
+    // DOM Elements
+    const el = {
+      bookTitleBadge: document.getElementById('bookTitleBadge'),
+      pdfUploadInput: document.getElementById('pdfUploadInput'),
+      toggleViewBtn: document.getElementById('toggleViewBtn'),
+      viewModeLabel: document.getElementById('viewModeLabel'),
+      toggleTextPanelBtn: document.getElementById('toggleTextPanelBtn'),
+      toggleSoundFxBtn: document.getElementById('toggleSoundFxBtn'),
+      soundFxIcon: document.getElementById('soundFxIcon'),
+      processingBanner: document.getElementById('processingBanner'),
+      processingLabel: document.getElementById('processingLabel'),
+      processingPercent: document.getElementById('processingPercent'),
+      processingBar: document.getElementById('processingBar'),
+      dropOverlay: document.getElementById('dropOverlay'),
+      bookSpread: document.getElementById('bookSpread'),
+      prevBtn: document.getElementById('prevBtn'),
+      nextBtn: document.getElementById('nextBtn'),
+      playPauseBtn: document.getElementById('playPauseBtn'),
+      playPauseIcon: document.getElementById('playPauseIcon'),
+      playPauseLabel: document.getElementById('playPauseLabel'),
+      stopAudioBtn: document.getElementById('stopAudioBtn'),
+      speakingIndicator: document.getElementById('speakingIndicator'),
+      speakingPageTag: document.getElementById('speakingPageTag'),
+      pageJumpInput: document.getElementById('pageJumpInput'),
+      totalPagesLabel: document.getElementById('totalPagesLabel'),
+      voiceSelect: document.getElementById('voiceSelect'),
+      rateRange: document.getElementById('rateRange'),
+      rateValue: document.getElementById('rateValue'),
+      autoPlayOnFlip: document.getElementById('autoPlayOnFlip'),
+      autoFlipOnEnd: document.getElementById('autoFlipOnEnd'),
+      audioSupportStatus: document.getElementById('audioSupportStatus'),
+      textPanel: document.getElementById('textPanel'),
+      detectedStats: document.getElementById('detectedStats'),
+      textCardsContainer: document.getElementById('textCardsContainer'),
+      copyTextBtn: document.getElementById('copyTextBtn'),
+      downloadTextBtn: document.getElementById('downloadTextBtn'),
+      toast: document.getElementById('toast')
+    };
+
+    function showToast(msg) {
+      el.toast.textContent = msg;
+      el.toast.classList.remove('hidden');
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => {
+        el.toast.classList.add('hidden');
+      }, 2800);
+    }
+
+    // Synthesize subtle paper-flip sound using Web Audio API
+    function playFlipSound() {
+      if (!state.soundFxEnabled) return;
+      try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return;
+        if (!state.audioCtx) state.audioCtx = new AudioContextClass();
+        const ctx = state.audioCtx;
+        if (ctx.state === 'suspended') ctx.resume();
+
+        const duration = 0.16;
+        const bufferSize = Math.floor(ctx.sampleRate * duration);
+        const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          const env = Math.sin((i / bufferSize) * Math.PI);
+          data[i] = (Math.random() * 2 - 1) * env * 0.18;
+        }
+
+        const noise = ctx.createBufferSource();
+        noise.buffer = buffer;
+
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(900, ctx.currentTime);
+        filter.frequency.exponentialRampToValueAtTime(2200, ctx.currentTime + duration);
+        filter.Q.value = 1.4;
+
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.35, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + duration);
+
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(ctx.destination);
+        noise.start();
+      } catch (_) {
+        // Ignore audio errors
+      }
+    }
+
+    // Render a demo page onto an offscreen canvas so it behaves identically to a PDF page
+    function createDemoPageCanvas(demo) {
+      const canvas = document.createElement('canvas');
+      const w = 680;
+      const h = 920;
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+
+      // Warm paper background
+      ctx.fillStyle = '#fcfaf5';
+      ctx.fillRect(0, 0, w, h);
+
+      // Decorative border
+      ctx.strokeStyle = '#e6decb';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(36, 36, w - 72, h - 72);
+
+      // Top label
+      ctx.fillStyle = '#b47b2b';
+      ctx.font = '600 16px Inter, sans-serif';
+      ctx.fillText(demo.subtitle.toUpperCase(), 68, 108);
+
+      // Title
+      ctx.fillStyle = '#1f1d1a';
+      ctx.font = '600 36px Georgia, serif';
+      wrapCanvasText(ctx, demo.title, 68, 168, w - 136, 44);
+
+      // Divider
+      ctx.fillStyle = '#e09f3e';
+      ctx.fillRect(68, 250, 72, 4);
+
+      // Body
+      ctx.fillStyle = '#33302b';
+      ctx.font = '400 22px Georgia, serif';
+      wrapCanvasText(ctx, demo.body, 68, 316, w - 136, 38);
+
+      // Footer
+      ctx.fillStyle = '#8b8375';
+      ctx.font = '500 15px Inter, sans-serif';
+      ctx.fillText(demo.footer, 68, h - 64);
+
+      return {
+        dataUrl: canvas.toDataURL('image/png'),
+        width: w,
+        height: h
+      };
+    }
+
+    function wrapCanvasText(ctx, text, x, y, maxWidth, lineHeight) {
+      const words = text.split(' ');
+      let line = '';
+      let currentY = y;
+      for (let i = 0; i < words.length; i++) {
+        const testLine = line + words[i] + ' ';
+        const metrics = ctx.measureText(testLine);
+        if (metrics.width > maxWidth && i > 0) {
+          ctx.fillText(line.trim(), x, currentY);
+          line = words[i] + ' ';
+          currentY += lineHeight;
+        } else {
+          line = testLine;
+        }
+      }
+      if (line.trim()) ctx.fillText(line.trim(), x, currentY);
+    }
+
+    function loadDemoBook() {
+      state.bookTitle = 'Libro de demostración';
+      state.pages = DEMO_PAGES.map((d) => {
+        const rendered = createDemoPageCanvas(d);
+        const fullText = `${d.title}. ${d.body}`;
+        return {
+          pageNumber: d.pageNumber,
+          width: rendered.width,
+          height: rendered.height,
+          canvasDataUrl: rendered.dataUrl,
+          text: fullText,
+          wordCount: countWords(fullText)
+        };
+      });
+      state.currentPageIndex = 0;
+      updateBookMeta();
+      renderSpread();
+      renderTextPanel();
+    }
+
+    function countWords(text) {
+      const trimmed = (text || '').trim();
+      return trimmed ? trimmed.split(/\s+/).length : 0;
+    }
+
+    function updateBookMeta() {
+      const total = state.pages.length;
+      el.bookTitleBadge.textContent = `${state.bookTitle} · ${total} ${total === 1 ? 'página' : 'páginas'}`;
+      el.totalPagesLabel.textContent = `de ${total}`;
+      el.pageJumpInput.max = String(total);
+      el.pageJumpInput.value = String(state.currentPageIndex + 1);
+    }
+
+    // Compute dynamic page dimensions to fit the viewport cleanly
+    function getPageRenderSize() {
+      const firstPage = state.pages[0] || { width: 680, height: 920 };
+      const aspect = firstPage.width / firstPage.height;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+
+      const availH = Math.max(280, vh - (vw < 1024 ? 320 : 210));
+      const sideReserve = state.textPanelOpen && vw >= 1024 ? 460 : 96;
+      const availW = Math.max(240, vw - sideReserve);
+
+      const cols = state.twoPageMode ? 2 : 1;
+      let pageH = availH;
+      let pageW = pageH * aspect;
+
+      if (pageW * cols > availW) {
+        pageW = availW / cols;
+        pageH = pageW / aspect;
+      }
+
+      return {
+        width: Math.floor(pageW),
+        height: Math.floor(pageH)
+      };
+    }
+
+    function getVisiblePageIndices() {
+      const total = state.pages.length;
+      if (total === 0) return [];
+      if (!state.twoPageMode) {
+        return [state.currentPageIndex];
+      }
+      const indices = [state.currentPageIndex];
+      if (state.currentPageIndex + 1 < total) {
+        indices.push(state.currentPageIndex + 1);
+      }
+      return indices;
+    }
+
+    function renderSpread() {
+      const container = el.bookSpread;
+      container.innerHTML = '';
+
+      if (state.pages.length === 0) return;
+      const size = getPageRenderSize();
+      const visible = getVisiblePageIndices();
+
+      visible.forEach((idx, pos) => {
+        const page = state.pages[idx];
+        const sheet = document.createElement('div');
+        let sideClass = 'single-page';
+        if (state.twoPageMode) {
+          sideClass = pos === 0 ? 'left-page' : 'right-page';
+        }
+        const speakingClass = state.isSpeaking && state.speakingPageNumber === page.pageNumber ? 'page-speaking-ring' : '';
+        sheet.className = `page-sheet ${sideClass} ${speakingClass}`;
+        sheet.style.width = `${size.width}px`;
+        sheet.style.height = `${size.height}px`;
+
+        const img = document.createElement('img');
+        img.src = page.canvasDataUrl;
+        img.alt = `Página ${page.pageNumber}`;
+        img.className = 'w-full h-full object-contain pointer-events-none';
+        sheet.appendChild(img);
+
+        const badge = document.createElement('span');
+        badge.className = 'absolute bottom-2 right-3 px-2 py-0.5 rounded bg-black/60 text-white text-[10px] font-medium';
+        badge.textContent = `${page.pageNumber}`;
+        sheet.appendChild(badge);
+
+        // Click page edge to flip
+        sheet.addEventListener('click', () => {
+          if (state.twoPageMode) {
+            if (pos === 0) goPrevPage();
+            else goNextPage();
+          } else {
+            goNextPage();
+          }
+        });
+
+        container.appendChild(sheet);
+      });
+
+      // Update navigation buttons
+      const step = state.twoPageMode ? 2 : 1;
+      el.prevBtn.disabled = state.currentPageIndex <= 0;
+      el.nextBtn.disabled = state.currentPageIndex + step >= state.pages.length;
+      el.pageJumpInput.value = String(state.currentPageIndex + 1);
+    }
+
+    function animateFlip(direction, onComplete) {
+      if (state.isFlipping || state.pages.length === 0) return;
+      state.isFlipping = true;
+      playFlipSound();
+
+      const size = getPageRenderSize();
+      const leaf = document.createElement('div');
+      leaf.className = `flip-leaf ${direction === 'next' ? 'flip-next' : 'flip-prev'}`;
+      leaf.style.width = `${size.width}px`;
+      leaf.style.height = `${size.height}px`;
+
+      const front = document.createElement('div');
+      front.className = 'flip-face front';
+      const back = document.createElement('div');
+      back.className = 'flip-face back';
+
+      const currentIdx = direction === 'next'
+        ? (state.twoPageMode ? Math.min(state.currentPageIndex + 1, state.pages.length - 1) : state.currentPageIndex)
+        : state.currentPageIndex;
+
+      const frontImg = document.createElement('img');
+      frontImg.src = state.pages[currentIdx].canvasDataUrl;
+      frontImg.className = 'w-full h-full object-contain';
+      front.appendChild(frontImg);
+
+      const backImg = document.createElement('img');
+      const nextPreviewIdx = direction === 'next'
+        ? Math.min(currentIdx + 1, state.pages.length - 1)
+        : Math.max(currentIdx - 1, 0);
+      backImg.src = state.pages[nextPreviewIdx].canvasDataUrl;
+      backImg.className = 'w-full h-full object-contain';
+      back.appendChild(backImg);
+
+      leaf.appendChild(front);
+      leaf.appendChild(back);
+      el.bookSpread.appendChild(leaf);
+
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          leaf.classList.add('is-flipping');
+        });
+      });
+
+      setTimeout(() => {
+        leaf.remove();
+        state.isFlipping = false;
+        onComplete();
+      }, 620);
+    }
+
+    function goNextPage(fromAutoAdvance = false) {
+      const step = state.twoPageMode ? 2 : 1;
+      if (state.currentPageIndex + step >= state.pages.length) return;
+      animateFlip('next', () => {
+        state.currentPageIndex += step;
+        renderSpread();
+        renderTextPanel();
+        if (fromAutoAdvance || el.autoPlayOnFlip.checked) {
+          speakVisiblePages();
+        }
+      });
+    }
+
+    function goPrevPage() {
+      const step = state.twoPageMode ? 2 : 1;
+      if (state.currentPageIndex <= 0) return;
+      animateFlip('prev', () => {
+        state.currentPageIndex = Math.max(0, state.currentPageIndex - step);
+        renderSpread();
+        renderTextPanel();
+        if (el.autoPlayOnFlip.checked) {
+          speakVisiblePages();
+        }
+      });
+    }
+
+    function jumpToPage(pageNum) {
+      const total = state.pages.length;
+      if (!total) return;
+      const clamped = Math.max(1, Math.min(total, pageNum));
+      let targetIdx = clamped - 1;
+      if (state.twoPageMode && targetIdx % 2 !== 0) {
+        targetIdx = Math.max(0, targetIdx - 1);
+      }
+      state.currentPageIndex = targetIdx;
+      renderSpread();
+      renderTextPanel();
+      if (el.autoPlayOnFlip.checked) {
+        speakVisiblePages();
+      }
+    }
+
+    // Text Panel Rendering
+    function renderTextPanel() {
+      const visible = getVisiblePageIndices();
+      el.textCardsContainer.innerHTML = '';
+
+      if (visible.length === 0) return;
+
+      const totalWords = visible.reduce((acc, idx) => acc + state.pages[idx].wordCount, 0);
+      el.detectedStats.textContent = `${visible.map(i => `Pág. ${state.pages[i].pageNumber}`).join(' y ')} · ${totalWords} palabras`;
+
+      visible.forEach((idx) => {
+        const page = state.pages[idx];
+        const card = document.createElement('div');
+        const isCurrentSpeaking = state.isSpeaking && state.speakingPageNumber === page.pageNumber;
+        card.className = `rounded-xl border p-3 transition-colors ${
+          isCurrentSpeaking
+            ? 'border-[var(--accent)] bg-[var(--accent)]/10'
+            : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70'
+        }`;
+
+        const header = document.createElement('div');
+        header.className = 'flex items-center justify-between gap-2 mb-2';
+
+        const label = document.createElement('span');
+        label.className = 'text-xs font-semibold text-[var(--accent)]';
+        label.textContent = `Página ${page.pageNumber}`;
+
+        const playOneBtn = document.createElement('button');
+        playOneBtn.type = 'button';
+        playOneBtn.className = 'inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white/5 hover:bg-white/15 text-[11px] text-[var(--text-primary)] transition-colors';
+        playOneBtn.innerHTML = '<i data-lucide="volume-2" class="w-3 h-3"></i><span>Leer página</span>';
+        playOneBtn.addEventListener('click', () => {
+          speakSinglePage(page.pageNumber);
+        });
+
+        header.appendChild(label);
+        header.appendChild(playOneBtn);
+
+        const textarea = document.createElement('textarea');
+        textarea.rows = 6;
+        textarea.value = page.text || '';
+        textarea.placeholder = 'No se detectó texto en esta página (puede ser una imagen escaneada). Puedes escribir texto aquí para narrarlo.';
+        textarea.className = 'w-full bg-black/25 border border-[var(--border-subtle)] rounded-lg p-2.5 text-xs sm:text-sm text-[var(--text-primary)] leading-relaxed resize-y focus:outline-none focus:border-[var(--accent)]';
+        textarea.addEventListener('input', (e) => {
+          page.text = e.target.value;
+          page.wordCount = countWords(page.text);
+        });
+
+        card.appendChild(header);
+        card.appendChild(textarea);
+        el.textCardsContainer.appendChild(card);
+      });
+
+      if (window.lucide) window.lucide.createIcons();
+    }
+
+    // Speech Synthesis (Web Speech API)
+    function loadVoices() {
+      if (!('speechSynthesis' in window)) {
+        el.audioSupportStatus.textContent = 'Tu navegador no soporta síntesis de voz.';
+        return;
+      }
+      const allVoices = window.speechSynthesis.getVoices() || [];
+      if (allVoices.length === 0) return;
+
+      // Sort Spanish voices first, then others
+      state.voices = [...allVoices].sort((a, b) => {
+        const aEs = a.lang.toLowerCase().startsWith('es') ? 0 : 1;
+        const bEs = b.lang.toLowerCase().startsWith('es') ? 0 : 1;
+        if (aEs !== bEs) return aEs - bEs;
+        return a.name.localeCompare(b.name);
+      });
+
+      const previous = el.voiceSelect.value || state.selectedVoiceURI;
+      el.voiceSelect.innerHTML = '';
+
+      state.voices.forEach((v) => {
+        const opt = document.createElement('option');
+        opt.value = v.voiceURI;
+        opt.textContent = `${v.name} (${v.lang})`;
+        el.voiceSelect.appendChild(opt);
+      });
+
+      if (previous && state.voices.some(v => v.voiceURI === previous)) {
+        el.voiceSelect.value = previous;
+        state.selectedVoiceURI = previous;
+      } else if (state.voices.length > 0) {
+        el.voiceSelect.value = state.voices[0].voiceURI;
+        state.selectedVoiceURI = state.voices[0].voiceURI;
+      }
+    }
+
+    function stopSpeech() {
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+      state.speechQueue = [];
+      state.isSpeaking = false;
+      state.speakingPageNumber = null;
+      updateAudioUI();
+      renderSpread();
+      renderTextPanel();
+    }
+
+    function speakSinglePage(pageNumber) {
+      const page = state.pages.find(p => p.pageNumber === pageNumber);
+      if (!page) return;
+      startSpeechQueue([page]);
+    }
+
+    function speakVisiblePages() {
+      const visible = getVisiblePageIndices();
+      const pagesToRead = visible.map(idx => state.pages[idx]).filter(Boolean);
+      if (pagesToRead.length === 0) return;
+      startSpeechQueue(pagesToRead);
+    }
+
+    function startSpeechQueue(pagesList) {
+      if (!('speechSynthesis' in window)) {
+        showToast('Este navegador no soporta narración de voz.');
+        return;
+      }
+      window.speechSynthesis.cancel();
+
+      const nonEmpty = pagesList.filter(p => (p.text || '').trim().length > 0);
+      if (nonEmpty.length === 0) {
+        state.isSpeaking = false;
+        state.speakingPageNumber = null;
+        updateAudioUI();
+        showToast('No hay texto detectado en esta página para narrar.');
+        return;
+      }
+
+      state.speechQueue = [...nonEmpty];
+      state.isSpeaking = true;
+      speakNextInQueue();
+    }
+
+    function speakNextInQueue() {
+      if (state.speechQueue.length === 0) {
+        state.isSpeaking = false;
+        state.speakingPageNumber = null;
+        updateAudioUI();
+        renderSpread();
+        renderTextPanel();
+
+        // Auto-advance to next spread if enabled
+        const step = state.twoPageMode ? 2 : 1;
+        if (el.autoFlipOnEnd.checked && state.currentPageIndex + step < state.pages.length) {
+          goNextPage(true);
+        }
+        return;
+      }
+
+      const page = state.speechQueue.shift();
+      state.speakingPageNumber = page.pageNumber;
+      updateAudioUI();
+      renderSpread();
+      renderTextPanel();
+
+      const utterance = new SpeechSynthesisUtterance(page.text);
+      const chosenVoice = state.voices.find(v => v.voiceURI === state.selectedVoiceURI);
+      if (chosenVoice) {
+        utterance.voice = chosenVoice;
+        utterance.lang = chosenVoice.lang;
+      } else {
+        utterance.lang = 'es-ES';
+      }
+      utterance.rate = state.rate;
+
+      utterance.onend = () => {
+        if (state.isSpeaking) {
+          speakNextInQueue();
+        }
+      };
+
+      utterance.onerror = () => {
+        state.isSpeaking = false;
+        state.speakingPageNumber = null;
+        updateAudioUI();
+      };
+
+      window.speechSynthesis.speak(utterance);
+    }
+
+    function updateAudioUI() {
+      if (state.isSpeaking) {
+        el.playPauseIcon.setAttribute('data-lucide', 'pause');
+        el.playPauseLabel.textContent = 'Pausar';
+        el.speakingIndicator.classList.remove('hidden');
+        el.speakingIndicator.classList.add('inline-flex');
+        el.speakingPageTag.textContent = `Leyendo pág. ${state.speakingPageNumber}`;
+      } else {
+        el.playPauseIcon.setAttribute('data-lucide', 'play');
+        el.playPauseLabel.textContent = 'Escuchar';
+        el.speakingIndicator.classList.add('hidden');
+        el.speakingIndicator.classList.remove('inline-flex');
+      }
+      if (window.lucide) window.lucide.createIcons();
+    }
+
+    // PDF Parsing & Automatic Text Detection
+    async function handlePDFFile(file) {
+      if (!file) return;
+      if (!window.pdfjsLib) {
+        showToast('Error al cargar el motor PDF.js.');
+        return;
+      }
+
+      stopSpeech();
+      el.processingBanner.classList.remove('hidden');
+      el.processingBar.style.width = '0%';
+      el.processingPercent.textContent = '0%';
+      el.processingLabel.textContent = `Cargando "${file.name}"...`;
+
+      try {
+        const arrayBuffer = await file.arrayBuffer();
+        const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+        const total = pdf.numPages;
+        const parsedPages = [];
+
+        for (let i = 1; i <= total; i++) {
+          const pct = Math.round((i / total) * 100);
+          el.processingLabel.textContent = `Detectando texto y renderizando página ${i} de ${total}...`;
+          el.processingPercent.textContent = `${pct}%`;
+          el.processingBar.style.width = `${pct}%`;
+
+          const page = await pdf.getPage(i);
+          const viewport = page.getViewport({ scale: 1.75 });
+
+          const canvas = document.createElement('canvas');
+          canvas.width = viewport.width;
+          canvas.height = viewport.height;
+          const ctx = canvas.getContext('2d');
+
+          await page.render({ canvasContext: ctx, viewport }).promise;
+
+          // Extract text items in reading order
+          const textContent = await page.getTextContent();
+          let lastY = null;
+          const lines = [];
+          let currentLine = [];
+
+          textContent.items.forEach((item) => {
+            const str = item.str || '';
+            const y = item.transform ? Math.round(item.transform[5]) : null;
+            if (lastY !== null && y !== null && Math.abs(y - lastY) > 6) {
+              if (currentLine.length) lines.push(currentLine.join(' ').replace(/\s+/g, ' ').trim());
+              currentLine = [];
+            }
+            if (str.trim()) currentLine.push(str);
+            if (y !== null) lastY = y;
+          });
+          if (currentLine.length) {
+            lines.push(currentLine.join(' ').replace(/\s+/g, ' ').trim());
+          }
+
+          const extractedText = lines.filter(Boolean).join('\n');
+          parsedPages.push({
+            pageNumber: i,
+            width: viewport.width,
+            height: viewport.height,
+            canvasDataUrl: canvas.toDataURL('image/jpeg', 0.9),
+            text: extractedText,
+            wordCount: countWords(extractedText)
+          });
+        }
+
+        state.bookTitle = file.name.replace(/\.pdf$/i, '');
+        state.pages = parsedPages;
+        state.currentPageIndex = 0;
+
+        el.processingBanner.classList.add('hidden');
+        updateBookMeta();
+        renderSpread();
+        renderTextPanel();
+
+        const pagesWithText = parsedPages.filter(p => p.wordCount > 0).length;
+        showToast(`PDF listo: ${total} páginas (${pagesWithText} con texto detectado).`);
+
+        // Automatically generate audio for the opening page(s)
+        if (el.autoPlayOnFlip.checked) {
+          speakVisiblePages();
+        }
+      } catch (err) {
+        el.processingBanner.classList.add('hidden');
+        showToast('No se pudo leer el archivo PDF. Verifica que sea válido.');
+      }
+    }
+
+    // Event Listeners
+    el.pdfUploadInput.addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (file) handlePDFFile(file);
+      e.target.value = '';
+    });
+
+    // Drag & drop support anywhere on window
+    let dragCounter = 0;
+    window.addEventListener('dragenter', (e) => {
+      e.preventDefault();
+      dragCounter++;
+      el.dropOverlay.classList.remove('hidden');
+    });
+    window.addEventListener('dragleave', (e) => {
+      e.preventDefault();
+      dragCounter--;
+      if (dragCounter <= 0) {
+        dragCounter = 0;
+        el.dropOverlay.classList.add('hidden');
+      }
+    });
+    window.addEventListener('dragover', (e) => e.preventDefault());
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dragCounter = 0;
+      el.dropOverlay.classList.add('hidden');
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (file && (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf'))) {
+        handlePDFFile(file);
+      } else if (file) {
+        showToast('Por favor suelta un archivo PDF.');
+      }
+    });
+
+    el.prevBtn.addEventListener('click', () => goPrevPage());
+    el.nextBtn.addEventListener('click', () => goNextPage(false));
+
+    el.pageJumpInput.addEventListener('change', (e) => {
+      const val = parseInt(e.target.value, 10);
+      if (!Number.isNaN(val)) jumpToPage(val);
+    });
+
+    el.toggleViewBtn.addEventListener('click', () => {
+      state.twoPageMode = !state.twoPageMode;
+      el.viewModeLabel.textContent = state.twoPageMode ? '2 Páginas' : '1 Página';
+      if (state.twoPageMode && state.currentPageIndex % 2 !== 0) {
+        state.currentPageIndex = Math.max(0, state.currentPageIndex - 1);
+      }
+      renderSpread();
+      renderTextPanel();
+    });
+
+    el.toggleTextPanelBtn.addEventListener('click', () => {
+      state.textPanelOpen = !state.textPanelOpen;
+      el.textPanel.classList.toggle('hidden', !state.textPanelOpen);
+      renderSpread();
+    });
+
+    el.toggleSoundFxBtn.addEventListener('click', () => {
+      state.soundFxEnabled = !state.soundFxEnabled;
+      el.soundFxIcon.setAttribute('data-lucide', state.soundFxEnabled ? 'volume-2' : 'volume-x');
+      if (window.lucide) window.lucide.createIcons();
+      showToast(state.soundFxEnabled ? 'Sonido de página activado' : 'Sonido de página silenciado');
+    });
+
+    el.playPauseBtn.addEventListener('click', () => {
+      if (state.isSpeaking) {
+        stopSpeech();
+      } else {
+        speakVisiblePages();
+      }
+    });
+
+    el.stopAudioBtn.addEventListener('click', () => stopSpeech());
+
+    el.voiceSelect.addEventListener('change', (e) => {
+      state.selectedVoiceURI = e.target.value;
+      try {
+        localStorage.setItem('voxfolio_voice', state.selectedVoiceURI);
+      } catch (_) {}
+      if (state.isSpeaking) speakVisiblePages();
+    });
+
+    el.rateRange.addEventListener('input', (e) => {
+      state.rate = parseFloat(e.target.value);
+      el.rateValue.textContent = `${state.rate.toFixed(1)}x`;
+      try {
+        localStorage.setItem('voxfolio_rate', String(state.rate));
+      } catch (_) {}
+    });
+
+    el.copyTextBtn.addEventListener('click', async () => {
+      const visible = getVisiblePageIndices();
+      const text = visible.map(i => `--- Página ${state.pages[i].pageNumber} ---\n${state.pages[i].text}`).join('\n\n');
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          const tmp = document.createElement('textarea');
+          tmp.value = text;
+          document.body.appendChild(tmp);
+          tmp.select();
+          document.execCommand('copy');
+          tmp.remove();
+        }
+        showToast('Texto copiado al portapapeles.');
+      } catch (_) {
+        showToast('No se pudo copiar el texto.');
+      }
+    });
+
+    el.downloadTextBtn.addEventListener('click', () => {
+      const fullText = state.pages
+        .map(p => `=== Página ${p.pageNumber} ===\n${p.text || '[Sin texto detectado]'}`)
+        .join('\n\n');
+      const blob = new Blob([fullText], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${state.bookTitle || 'libro'}-texto.txt`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('Archivo de texto descargado.');
+    });
+
+    // Keyboard navigation
+    window.addEventListener('keydown', (e) => {
+      if (e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) {
+        return;
+      }
+      if (e.key === 'ArrowRight') goNextPage(false);
+      else if (e.key === 'ArrowLeft') goPrevPage();
+      else if (e.key === ' ') {
+        e.preventDefault();
+        if (state.isSpeaking) stopSpeech();
+        else speakVisiblePages();
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      renderSpread();
+    });
+
+    // Initialize
+    function init() {
+      try {
+        const savedRate = localStorage.getItem('voxfolio_rate');
+        if (savedRate) {
+          state.rate = parseFloat(savedRate) || 1.0;
+          el.rateRange.value = String(state.rate);
+          el.rateValue.textContent = `${state.rate.toFixed(1)}x`;
+        }
+        const savedVoice = localStorage.getItem('voxfolio_voice');
+        if (savedVoice) state.selectedVoiceURI = savedVoice;
+      } catch (_) {}
+
+      el.viewModeLabel.textContent = state.twoPageMode ? '2 Páginas' : '1 Página';
+      loadVoices();
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.onvoiceschanged = loadVoices;
+      }
+      loadDemoBook();
+      if (window.lucide) window.lucide.createIcons();
+    }
+
+    init();
+  </script>
+</body>
+</html>
