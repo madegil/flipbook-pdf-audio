@@ -20,6 +20,7 @@ const state = {
   manualViewOverride: false,
   thumbsOpen: window.innerWidth >= 1024,
   textOpen: window.innerWidth >= 1120,
+  activeWord: null,
   logs: [],
   logFilter: 'ALL'
 };
@@ -80,7 +81,18 @@ const el = {
   // Admin elements
   adminPdfInput: document.getElementById('adminPdfInput'),
   adminUploadZone: document.getElementById('adminUploadZone'),
+  openVoiceModalBtn: document.getElementById('openVoiceModalBtn'),
   openSupabaseModalBtn: document.getElementById('openSupabaseModalBtn'),
+  voiceConfigModal: document.getElementById('voiceConfigModal'),
+  closeVoiceModalBtn: document.getElementById('closeVoiceModalBtn'),
+  voiceProviderSelect: document.getElementById('voiceProviderSelect'),
+  elevenConfigFields: document.getElementById('elevenConfigFields'),
+  clipchampConfigFields: document.getElementById('clipchampConfigFields'),
+  elevenApiKeyInput: document.getElementById('elevenApiKeyInput'),
+  loadElevenVoicesBtn: document.getElementById('loadElevenVoicesBtn'),
+  azureKeyInput: document.getElementById('azureKeyInput'),
+  azureRegionInput: document.getElementById('azureRegionInput'),
+  saveVoiceConfigBtn: document.getElementById('saveVoiceConfigBtn'),
   kpiBooks: document.getElementById('kpiBooks'),
   kpiPages: document.getElementById('kpiPages'),
   kpiReads: document.getElementById('kpiReads'),
@@ -150,8 +162,13 @@ const audio = new AudioStudioEngine(el.waveCanvas, {
     if (window.lucide) window.lucide.createIcons();
     renderTextCards();
     if (speaking && pageNum) {
-      recordEvent('AUDIO_PLAY', `Narración iniciada (vel. ${audio.rate}x)`, pageNum);
+      recordEvent('AUDIO_PLAY', `Narración (${audio.getProviderLabel()}, ${audio.rate}x)`, pageNum);
     }
+  },
+  onWordBoundary(wordInfo) {
+    state.activeWord = wordInfo;
+    flipEngine.setActiveWord(wordInfo);
+    updateActiveWordInDrawer();
   },
   onComplete() {
     if (el.autoFlipOnEnd.checked && flipEngine.canNext()) {
@@ -280,6 +297,44 @@ function renderThumbnails() {
   });
 }
 
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function renderHighlightedTextInto(container, text, pageNumber) {
+  const aw = state.activeWord;
+  if (!aw || aw.pageNumber !== pageNumber || !text) {
+    container.textContent = text;
+    return;
+  }
+  const s = Math.max(0, Math.min(text.length, aw.charIndex));
+  const e = Math.max(s, Math.min(text.length, s + (aw.charLength || 1)));
+  container.innerHTML =
+    escapeHtml(text.slice(0, s)) +
+    `<mark class="word-highlight">${escapeHtml(text.slice(s, e))}</mark>` +
+    escapeHtml(text.slice(e));
+}
+
+function updateActiveWordInDrawer() {
+  const bk = getActiveBook();
+  if (!bk) return;
+  el.textCards.querySelectorAll('.readonly-text').forEach((node) => {
+    const pNum = parseInt(node.dataset.pageNum, 10);
+    const pg = bk.pages.find((p) => p.pageNumber === pNum);
+    if (pg) {
+      renderHighlightedTextInto(node, pg.text || 'Sin texto detectado en esta página.', pNum);
+      const mark = node.querySelector('mark.word-highlight');
+      if (mark && state.textOpen) {
+        mark.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }
+    }
+  });
+}
+
 function renderTextCards() {
   const bk = getActiveBook();
   el.textCards.innerHTML = '';
@@ -316,7 +371,8 @@ function renderTextCards() {
     // User view is read-only; Admin edits text from the Admin dashboard
     const body = document.createElement('div');
     body.className = 'readonly-text';
-    body.textContent = p.text || 'Sin texto detectado en esta página.';
+    body.dataset.pageNum = String(p.pageNumber);
+    renderHighlightedTextInto(body, p.text || 'Sin texto detectado en esta página.', p.pageNumber);
 
     card.appendChild(head);
     card.appendChild(body);
@@ -679,7 +735,6 @@ el.playPauseBtn.addEventListener('click', () => {
 });
 
 el.stopAudioBtn.addEventListener('click', () => audio.stop());
-
 if (el.toggleAudioOptsBtn && el.audioDock) {
   el.toggleAudioOptsBtn.addEventListener('click', () => {
     const expanded = el.audioDock.classList.toggle('is-expanded');
@@ -692,6 +747,7 @@ if (el.toggleAudioOptsBtn && el.audioDock) {
 if (el.testAudioMobileBtn) {
   el.testAudioMobileBtn.addEventListener('click', () => el.testAudioBtn.click());
 }
+
 
 el.testAudioBtn.addEventListener('click', () => {
   audio.unlock();
@@ -706,7 +762,8 @@ el.pageJumpInput.addEventListener('change', (e) => {
 });
 
 el.voiceSelect.addEventListener('change', (e) => {
-  audio.selectedVoiceURI = e.target.value;
+  audio.selectedVoiceId = e.target.value;
+  audio.saveProviderConfig({ selectedVoiceId: e.target.value });
   if (audio.isSpeaking) speakVisible();
 });
 
@@ -770,18 +827,76 @@ const ro = new ResizeObserver(() => {
 });
 ro.observe(el.flipbookCanvas.parentElement);
 
+function syncVoiceProviderModalFields() {
+  const prov = el.voiceProviderSelect.value;
+  el.elevenConfigFields.style.display = prov === 'elevenlabs' ? 'flex' : 'none';
+  el.clipchampConfigFields.style.display = prov === 'clipchamp' ? 'flex' : 'none';
+}
+
+if (el.openVoiceModalBtn) {
+  el.openVoiceModalBtn.addEventListener('click', () => {
+    el.voiceProviderSelect.value = audio.providerConfig.provider || 'clipchamp';
+    el.elevenApiKeyInput.value = audio.providerConfig.elevenApiKey || '';
+    el.azureKeyInput.value = audio.providerConfig.azureKey || '';
+    el.azureRegionInput.value = audio.providerConfig.azureRegion || 'eastus';
+    syncVoiceProviderModalFields();
+    el.voiceConfigModal.classList.add('is-open');
+  });
+}
+
+if (el.closeVoiceModalBtn) {
+  el.closeVoiceModalBtn.addEventListener('click', () => el.voiceConfigModal.classList.remove('is-open'));
+}
+
+if (el.voiceProviderSelect) {
+  el.voiceProviderSelect.addEventListener('change', syncVoiceProviderModalFields);
+}
+
+if (el.loadElevenVoicesBtn) {
+  el.loadElevenVoicesBtn.addEventListener('click', async () => {
+    try {
+      const list = await audio.fetchElevenLabsVoices(el.elevenApiKeyInput.value);
+      showToast(`${list.length} voces cargadas desde ElevenLabs.`);
+      populateVoices();
+    } catch (err) {
+      showToast(`No se pudieron cargar voces: ${err.message}`);
+    }
+  });
+}
+
+if (el.saveVoiceConfigBtn) {
+  el.saveVoiceConfigBtn.addEventListener('click', async () => {
+    const provider = el.voiceProviderSelect.value;
+    const elevenApiKey = el.elevenApiKeyInput.value.trim();
+    const azureKey = el.azureKeyInput.value.trim();
+    const azureRegion = el.azureRegionInput.value.trim() || 'eastus';
+    audio.saveProviderConfig({ provider, elevenApiKey, azureKey, azureRegion });
+    if (provider === 'elevenlabs' && elevenApiKey) {
+      try { await audio.fetchElevenLabsVoices(elevenApiKey); } catch (_) {}
+    }
+    populateVoices();
+    el.voiceConfigModal.classList.remove('is-open');
+    showToast(`Motor de voz activo: ${audio.getProviderLabel()}`);
+  });
+}
+
 function populateVoices() {
-  const voices = audio.loadVoices();
-  if (!voices.length) return;
+  audio.loadBrowserVoices();
+  const voices = audio.getAvailableVoices();
   el.voiceSelect.innerHTML = '';
   voices.forEach((v) => {
     const opt = document.createElement('option');
-    opt.value = v.voiceURI;
-    opt.textContent = `${v.name} (${v.lang})`;
+    opt.value = v.id;
+    opt.textContent = v.name;
     el.voiceSelect.appendChild(opt);
   });
-  el.voiceSelect.value = audio.selectedVoiceURI || voices[0].voiceURI;
-  el.audioStatus.textContent = `${voices.length} voces listas`;
+  if (voices.length) {
+    if (!voices.some((v) => v.id === audio.selectedVoiceId)) {
+      audio.selectedVoiceId = voices[0].id;
+    }
+    el.voiceSelect.value = audio.selectedVoiceId;
+  }
+  el.audioStatus.textContent = audio.getProviderLabel();
 }
 
 async function init() {

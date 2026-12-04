@@ -816,6 +816,7 @@
 }
 .toast.is-visible { opacity: 1; transform: translateX(-50%) translateY(0); }
 
+
 .book-row-actions {
   display: flex;
   align-items: center;
@@ -831,6 +832,23 @@
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+
+/* Word-by-word highlight in Text Drawer */
+.word-highlight {
+  background: rgba(250, 204, 21, 0.36);
+  color: inherit;
+  border-bottom: 2px solid #f59e0b;
+  border-radius: 4px;
+  padding: 0 2px;
+}
+
+.admin-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .hide-xs { display: inline; }
@@ -1028,7 +1046,11 @@
     align-items: stretch;
   }
 
-  .admin-header-row .btn-primary {
+  .admin-header-actions {
+    flex-direction: column;
+    width: 100%;
+  }
+  .admin-header-actions .btn {
     width: 100%;
     min-height: 40px;
   }

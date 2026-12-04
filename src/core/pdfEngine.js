@@ -1,24 +1,59 @@
-// PDF Engine: High-DPI Render, Text Extraction & White-Label Demo Generator
+// PDF Engine: High-DPI Render, Reading-Order Text + Word Bounding Boxes & White-Label Demo
 export function countWords(text) {
   const clean = (text || '').trim();
   return clean ? clean.split(/\s+/).length : 0;
 }
 
-function wrapText(ctx, text, x, y, maxW, lineH) {
-  const words = text.split(' ');
-  let line = '';
+function wrapTextWithBoxes(ctx, text, x, y, maxW, lineH, fontSize, pageW, pageH, wordBoxes, baseOffset) {
+  const regex = /\S+/g;
+  const tokens = [];
+  let m;
+  while ((m = regex.exec(text)) !== null) {
+    tokens.push({ word: m[0], start: m.index, end: m.index + m[0].length });
+  }
+
   let cy = y;
-  for (let i = 0; i < words.length; i++) {
-    const test = line + words[i] + ' ';
-    if (ctx.measureText(test).width > maxW && i > 0) {
-      ctx.fillText(line.trim(), x, cy);
-      line = words[i] + ' ';
+  let lineTokens = [];
+  let lineStr = '';
+
+  const flushLine = () => {
+    if (!lineTokens.length) return;
+    let cx = x;
+    const spaceW = ctx.measureText(' ').width;
+    lineTokens.forEach((tk, idx) => {
+      if (idx > 0) cx += spaceW;
+      const ww = ctx.measureText(tk.word).width;
+      ctx.fillText(tk.word, cx, cy);
+      wordBoxes.push({
+        word: tk.word,
+        startChar: baseOffset + tk.start,
+        endChar: baseOffset + tk.end,
+        x: Math.max(0, (cx - 4) / pageW),
+        y: Math.max(0, (cy - fontSize * 0.88) / pageH),
+        w: Math.min(1, (ww + 8) / pageW),
+        h: Math.min(1, (fontSize * 1.18) / pageH)
+      });
+      cx += ww;
+    });
+    lineTokens = [];
+    lineStr = '';
+  };
+
+  for (let i = 0; i < tokens.length; i++) {
+    const tk = tokens[i];
+    const test = lineStr ? `${lineStr} ${tk.word}` : tk.word;
+    if (ctx.measureText(test).width > maxW && lineTokens.length > 0) {
+      flushLine();
       cy += lineH;
+      lineTokens = [tk];
+      lineStr = tk.word;
     } else {
-      line = test;
+      lineTokens.push(tk);
+      lineStr = test;
     }
   }
-  if (line.trim()) ctx.fillText(line.trim(), x, cy);
+  flushLine();
+  return cy;
 }
 
 export function hydratePageImages(pages) {
@@ -45,28 +80,28 @@ export function buildSampleBook() {
       pageNumber: 1,
       kicker: 'DOCUMENTO DE EJEMPLO',
       title: 'Lectura Interactiva con Audio Automático',
-      body: 'Este visor permite recorrer documentos PDF con animación fluida de giro de página y narración por voz automática. En la vista de Administrador puedes subir tus propios PDFs, editar el texto detectado y consultar el historial completo de actividad.',
+      body: 'Este visor permite recorrer documentos PDF con animación fluida de giro de página y narración por voz automática. Cada palabra se resalta en tiempo real mientras avanza la locución.',
       accent: '#f59e0b'
     },
     {
       pageNumber: 2,
       kicker: 'NAVEGACIÓN NATURAL',
       title: 'Arrastra las Esquinas para Doblar la Hoja',
-      body: 'Puedes sujetar cualquier esquina del libro con el ratón o con el dedo para pasar de página de forma táctil, hacer zoom sobre cualquier detalle o usar las flechas del teclado y la barra espaciadora.',
+      body: 'Puedes sujetar cualquier esquina del libro con el ratón o con el dedo para doblar la página en perspectiva curva, hacer zoom sobre cualquier detalle o usar las flechas del teclado.',
       accent: '#ec4899'
     },
     {
       pageNumber: 3,
-      kicker: 'AUDIO SIN INTERRUPCIONES',
-      title: 'Narración Inteligente Página por Página',
-      body: 'El texto detectado en cada hoja se divide en frases naturales para reproducirse de corrido sin silencios ni cortes, avanzando automáticamente a la siguiente página al finalizar.',
+      kicker: 'VOCES NEURONALES',
+      title: 'Compatible con Clipchamp y ElevenLabs',
+      body: 'El motor de narración soporta voces neuronales de Microsoft Clipchamp y ElevenLabs con sincronización palabra por palabra, avanzando automáticamente a la siguiente página al terminar.',
       accent: '#06b6d4'
     },
     {
       pageNumber: 4,
       kicker: 'GESTIÓN Y REGISTRO',
       title: 'Control Total desde la Vista Admin',
-      body: 'Cambia a la pestaña Admin en la barra superior para subir nuevos PDFs, publicar o pausar documentos, revisar cada evento de lectura y conectar tu base de datos Supabase para sincronizar entre dispositivos.',
+      body: 'Cambia a la pestaña Admin en la barra superior para subir nuevos PDFs, configurar tus voces de ElevenLabs o Clipchamp, editar el texto detectado y conectar Supabase.',
       accent: '#8b5cf6'
     }
   ];
@@ -101,22 +136,25 @@ export function buildSampleBook() {
     ctx.font = '700 17px "Plus Jakarta Sans", Inter, sans-serif';
     ctx.fillText(d.kicker, 88, 138);
 
+    const wordBoxes = [];
+    const titlePrefix = `${d.title}. `;
+    const text = `${titlePrefix}${d.body}`;
+
     ctx.fillStyle = '#18181b';
     ctx.font = '700 46px Georgia, serif';
-    wrapText(ctx, d.title, 88, 220, w - 176, 56);
+    wrapTextWithBoxes(ctx, d.title, 88, 220, w - 176, 56, 46, w, h, wordBoxes, 0);
 
     ctx.fillStyle = d.accent;
     ctx.fillRect(88, 368, 92, 6);
 
     ctx.fillStyle = '#3f3f46';
     ctx.font = '400 26px Georgia, serif';
-    wrapText(ctx, d.body, 88, 444, w - 176, 45);
+    wrapTextWithBoxes(ctx, d.body, 88, 444, w - 176, 45, 26, w, h, wordBoxes, titlePrefix.length);
 
     ctx.fillStyle = '#71717a';
     ctx.font = '600 17px "Plus Jakarta Sans", Inter, sans-serif';
     ctx.fillText(`Página ${d.pageNumber}`, w - 160, h - 78);
 
-    const text = `${d.title}. ${d.body}`;
     const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
     return {
       pageNumber: d.pageNumber,
@@ -126,6 +164,7 @@ export function buildSampleBook() {
       imageDataUrl: dataUrl,
       thumbUrl: dataUrl,
       text,
+      wordBoxes,
       wordCount: countWords(text)
     };
   });
@@ -167,21 +206,62 @@ export async function parsePDFFile(file, onProgress) {
 
     const textContent = await page.getTextContent();
     let lastY = null;
-    const lines = [];
-    let currentLine = [];
+    let extracted = '';
+    const wordBoxes = [];
+
     textContent.items.forEach((item) => {
       const str = item.str || '';
-      const y = item.transform ? Math.round(item.transform[5]) : null;
-      if (lastY !== null && y !== null && Math.abs(y - lastY) > 6) {
-        if (currentLine.length) lines.push(currentLine.join(' ').replace(/\s+/g, ' ').trim());
-        currentLine = [];
-      }
-      if (str.trim()) currentLine.push(str);
-      if (y !== null) lastY = y;
-    });
-    if (currentLine.length) lines.push(currentLine.join(' ').replace(/\s+/g, ' ').trim());
+      if (!str.trim()) return;
 
-    const extracted = lines.filter(Boolean).join('\n');
+      const pdfY = item.transform ? Math.round(item.transform[5]) : null;
+      if (extracted.length > 0) {
+        if (lastY !== null && pdfY !== null && Math.abs(pdfY - lastY) > 6) {
+          extracted += '\n';
+        } else {
+          extracted += ' ';
+        }
+      }
+      if (pdfY !== null) lastY = pdfY;
+
+      // Project PDF item bounding box into viewport canvas pixels
+      let tx = 0, ty = 0, fontH = 16, itemW = 40;
+      if (item.transform && window.pdfjsLib.Util?.transform) {
+        const m = window.pdfjsLib.Util.transform(vp.transform, item.transform);
+        tx = m[4];
+        ty = m[5];
+        fontH = Math.max(10, Math.hypot(m[2], m[3]) || ((item.height || 12) * targetScale));
+        itemW = Math.max(6, (item.width || 0) * targetScale);
+      }
+
+      const rawLen = Math.max(1, str.length);
+      const regex = /\S+/g;
+      let match;
+      let firstWordInItem = true;
+      while ((match = regex.exec(str)) !== null) {
+        if (!firstWordInItem) extracted += ' ';
+        firstWordInItem = false;
+
+        const wText = match[0];
+        const startChar = extracted.length;
+        extracted += wText;
+        const endChar = extracted.length;
+
+        const fracStart = match.index / rawLen;
+        const fracLen = wText.length / rawLen;
+        const wx = tx + itemW * fracStart;
+        const ww = Math.max(8, itemW * fracLen);
+
+        wordBoxes.push({
+          word: wText,
+          startChar,
+          endChar,
+          x: Math.max(0, (wx - 3) / canvas.width),
+          y: Math.max(0, (ty - fontH * 0.9) / canvas.height),
+          w: Math.min(1, (ww + 6) / canvas.width),
+          h: Math.min(1, (fontH * 1.18) / canvas.height)
+        });
+      }
+    });
 
     const thumbCanvas = document.createElement('canvas');
     const thumbW = 150;
@@ -198,6 +278,7 @@ export async function parsePDFFile(file, onProgress) {
       imageDataUrl: canvas.toDataURL('image/jpeg', 0.82),
       thumbUrl: thumbCanvas.toDataURL('image/jpeg', 0.68),
       text: extracted,
+      wordBoxes,
       wordCount: countWords(extracted)
     });
   }

@@ -7,8 +7,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./src/styles/theme.css?v=5.0" />
-  <link rel="stylesheet" href="./src/styles/layout.css?v=5.0" />
+  <link rel="stylesheet" href="./src/styles/theme.css?v=6.0" />
+  <link rel="stylesheet" href="./src/styles/layout.css?v=6.0" />
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -197,10 +197,16 @@
               <h2 style="margin:0;font-size:20px;font-weight:700;letter-spacing:-0.02em;">Panel de Administración</h2>
               <p style="margin:3px 0 0;font-size:12.5px;color:var(--text-muted);">Gestiona documentos PDF, textos detectados, sincronización en la nube y registro de actividad.</p>
             </div>
-            <button id="openSupabaseModalBtn" type="button" class="btn btn-primary">
-              <i data-lucide="database" style="width:15px;height:15px;"></i>
-              <span>Configurar Supabase</span>
-            </button>
+            <div class="admin-header-actions">
+              <button id="openVoiceModalBtn" type="button" class="btn">
+                <i data-lucide="mic" style="width:15px;height:15px;"></i>
+                <span>Voces (Clipchamp / ElevenLabs)</span>
+              </button>
+              <button id="openSupabaseModalBtn" type="button" class="btn btn-primary">
+                <i data-lucide="database" style="width:15px;height:15px;"></i>
+                <span>Configurar Supabase</span>
+              </button>
+            </div>
           </div>
 
           <div class="kpi-grid">
@@ -378,8 +384,52 @@ create policy "Allow public delete logs" on public.activity_logs for delete usin
     </div>
   </div>
 
+
+  <!-- Voice Library Modal (Clipchamp / ElevenLabs) -->
+  <div id="voiceConfigModal" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="panel-head">
+        <h3 class="panel-title">Biblioteca de Voces (Clipchamp / ElevenLabs)</h3>
+        <button id="closeVoiceModalBtn" type="button" class="btn btn-icon">
+          <i data-lucide="x" style="width:16px;height:16px;"></i>
+        </button>
+      </div>
+      <p style="margin:0;font-size:12.5px;color:var(--text-muted);line-height:1.5;">
+        Elige el motor de voces neuronales para narrar tus PDFs con seguimiento palabra por palabra. Las voces de Clipchamp funcionan gratis de forma nativa en Microsoft Edge o en cualquier navegador con clave de Azure Speech.
+      </p>
+
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <label style="font-size:12px;font-weight:600;">Proveedor activo</label>
+        <select id="voiceProviderSelect" class="field-input">
+          <option value="clipchamp">Clipchamp (Microsoft Neural · Salomé, Dalia, Jorge, Álvaro...)</option>
+          <option value="elevenlabs">ElevenLabs (Multilingual v2 · Rachel, Adam, Bella...)</option>
+        </select>
+      </div>
+
+      <div id="elevenConfigFields" style="display:none;flex-direction:column;gap:8px;">
+        <label style="font-size:12px;font-weight:600;">ElevenLabs API Key</label>
+        <input id="elevenApiKeyInput" type="password" class="field-input" placeholder="sk_..." />
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span style="font-size:11.5px;color:var(--text-muted);">Usa sincronización exacta por milisegundo (/with-timestamps).</span>
+          <button id="loadElevenVoicesBtn" type="button" class="btn">Cargar mis voces</button>
+        </div>
+      </div>
+
+      <div id="clipchampConfigFields" style="display:flex;flex-direction:column;gap:8px;">
+        <label style="font-size:12px;font-weight:600;">Azure Speech Key (opcional para Chrome/móvil; gratis en Edge sin clave)</label>
+        <input id="azureKeyInput" type="password" class="field-input" placeholder="Opcional: clave de Azure Cognitive Services Speech" />
+        <label style="font-size:12px;font-weight:600;">Región de Azure (ej. eastus, brazilsouth, westeurope)</label>
+        <input id="azureRegionInput" type="text" class="field-input" value="eastus" placeholder="eastus" />
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+        <button id="saveVoiceConfigBtn" type="button" class="btn btn-primary">Guardar configuración de voces</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
 
-  <script type="module" src="./src/app.js?v=5.0"></script>
+  <script type="module" src="./src/app.js?v=6.0"></script>
 </body>
 </html>
