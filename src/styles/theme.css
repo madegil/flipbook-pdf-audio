@@ -1,0 +1,101 @@
+/* VoxFolio v3 — Modern Editorial Studio Design System */
+:root {
+  --bg-base: #090a0f;
+  --bg-glow-1: rgba(245, 158, 11, 0.16);
+  --bg-glow-2: rgba(139, 92, 246, 0.16);
+  --bg-glow-3: rgba(14, 165, 233, 0.10);
+  --glass-bg: rgba(20, 22, 32, 0.72);
+  --glass-strong: rgba(17, 19, 28, 0.88);
+  --glass-hover: rgba(255, 255, 255, 0.08);
+  --border-glass: rgba(255, 255, 255, 0.10);
+  --border-accent: rgba(245, 158, 11, 0.45);
+  --text-main: #f8fafc;
+  --text-muted: #94a3b8;
+  --accent-1: #f59e0b;
+  --accent-2: #fb7185;
+  --accent-grad: linear-gradient(135deg, #f59e0b 0%, #f97316 50%, #ec4899 100%);
+  --accent-soft: rgba(245, 158, 11, 0.16);
+  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.65);
+  --radius-xl: 20px;
+  --radius-lg: 14px;
+  --radius-md: 10px;
+  --font-sans: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+  --font-serif: 'Newsreader', Georgia, serif;
+}
+
+[data-theme="paper"] {
+  --bg-base: #f2ede4;
+  --bg-glow-1: rgba(217, 119, 6, 0.12);
+  --bg-glow-2: rgba(234, 88, 12, 0.08);
+  --bg-glow-3: rgba(16, 185, 129, 0.07);
+  --glass-bg: rgba(255, 252, 246, 0.78);
+  --glass-strong: rgba(255, 252, 246, 0.94);
+  --glass-hover: rgba(15, 23, 42, 0.06);
+  --border-glass: rgba(15, 23, 42, 0.10);
+  --border-accent: rgba(217, 119, 6, 0.45);
+  --text-main: #18181b;
+  --text-muted: #52525b;
+  --accent-1: #d97706;
+  --accent-2: #e11d48;
+  --accent-grad: linear-gradient(135deg, #d97706 0%, #ea580c 55%, #db2777 100%);
+  --accent-soft: rgba(217, 119, 6, 0.14);
+  --shadow-lg: 0 24px 55px rgba(24, 24, 27, 0.18);
+}
+
+[data-theme="aurora"] {
+  --bg-base: #060b14;
+  --bg-glow-1: rgba(56, 189, 248, 0.18);
+  --bg-glow-2: rgba(168, 85, 247, 0.18);
+  --bg-glow-3: rgba(45, 212, 191, 0.12);
+  --glass-bg: rgba(13, 21, 36, 0.72);
+  --glass-strong: rgba(10, 17, 30, 0.90);
+  --glass-hover: rgba(255, 255, 255, 0.08);
+  --border-glass: rgba(148, 163, 184, 0.14);
+  --border-accent: rgba(56, 189, 248, 0.5);
+  --text-main: #f0f9ff;
+  --text-muted: #94a3b8;
+  --accent-1: #38bdf8;
+  --accent-2: #a855f7;
+  --accent-grad: linear-gradient(135deg, #06b6d4 0%, #3b82f6 50%, #a855f7 100%);
+  --accent-soft: rgba(56, 189, 248, 0.16);
+  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.72);
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  width: 100%;
+  font-family: var(--font-sans);
+  background-color: var(--bg-base);
+  color: var(--text-main);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Living Ambient Mesh Background */
+.ambient-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(60% 55% at 18% 15%, var(--bg-glow-1) 0%, transparent 70%),
+    radial-gradient(55% 55% at 82% 20%, var(--bg-glow-2) 0%, transparent 70%),
+    radial-gradient(50% 50% at 50% 88%, var(--bg-glow-3) 0%, transparent 70%);
+  animation: ambientShift 18s ease-in-out infinite alternate;
+}
+
+@keyframes ambientShift {
+  0% { transform: scale(1) translate3d(0, 0, 0); }
+  100% { transform: scale(1.06) translate3d(0, -1.5%, 0); }
+}
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.45); }

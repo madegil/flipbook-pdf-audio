@@ -1,12 +1,20 @@
-# VoxFolio — Flipping Book PDF con Audio Automático
+# VoxFolio Studio — Flipping Book Canvas PDF + Audio
 
-Aplicación web interactiva que convierte cualquier archivo PDF en un libro digital con animación 3D de paso de página, detección automática de texto por página y narración por voz automática en el navegador.
+Aplicación web modular con motor **HTML5 Canvas a 60 FPS** que transforma cualquier PDF en un libro interactivo con física de doblez de página, detección automática de texto y narración por voz.
 
-## Características
-- **Carga de cualquier PDF** mediante selector de archivo o arrastrar y soltar (*drag & drop*) usando PDF.js.
-- **Detección automática de texto** página por página en orden de lectura, con panel lateral editable y exportación a `.txt`.
-- **Generación automática de audio** mediante Web Speech API (`speechSynthesis`), con selector de voz, control de velocidad, reproducción automática al cambiar de página y avance automático al terminar.
-- **Efecto de giro de página 3D** en vista de 1 o 2 páginas, atajos de teclado (`←`, `→`, `Espacio`) y sonido sutil de papel con Web Audio API.
+## Arquitectura del proyecto
+```text
+├── index.html                  # Estructura principal y carga de módulos ES
+└── src/
+    ├── app.js                  # Controlador principal, temas, atajos y estado
+    ├── core/
+    │   ├── flipCanvas.js       # Motor HTML5 Canvas 60 FPS (arrastre de esquinas, sombras, zoom y adaptación exacta de PDFs)
+    │   ├── pdfEngine.js        # Renderizado High-DPI con PDF.js, miniaturas y extracción de texto en orden de lectura
+    │   └── audioEngine.js      # Motor de voz fragmentado (Web Speech API), ecualizador Canvas y SFX de papel
+    └── styles/
+        ├── theme.css           # Sistema de diseño con 3 temas (Studio Oscuro, Papel Cálido y Aurora Nocturna)
+        └── layout.css          # Layout responsive, glassmorphism, riel de miniaturas y cajón lateral móvil
+```
 
-## Uso
-Abre `index.html` directamente en cualquier navegador moderno o sírvelo desde un servidor estático (por ejemplo, GitHub Pages).
+## Demo en vivo
+Disponible en GitHub Pages: **https://madegil.github.io/flipbook-pdf-audio/**
